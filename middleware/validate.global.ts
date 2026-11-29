@@ -109,14 +109,15 @@ async function getUserInfo(uid?: string) {
 		if (userInfoResult.success && userInfoResult.exists) return uidBigInt;
 		else return new Error(`你输入的 UID: ${uidBigInt} 用户不存在`);
 	}
-	// 未指定 UID，打开自己的用户主页。
-	const checkUserResult = await api.user.checkUserToken();
-	if (checkUserResult.success && checkUserResult.userTokenOk)
-		try {
-			const selfUserInfoStore = useSelfUserInfoStore();
-			await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore, headerCookie: undefined });
-			if (!selfUserInfoStore.isLoggedIn || selfUserInfoStore.userInfo.uid === undefined) throw new Error("Unlogined");
-			return BigInt(selfUserInfoStore.userInfo.uid);
-		} catch (error) { return new Error("你的登录信息已失效，请重新登录"); }
-	else return new Error("你尚未登录，请登录后再试");
+	// SSR 不会自动携带浏览器的 Cookie，由本人资料接口验证会话并返回主页 UID。
+	try {
+		const { success, result } = await api.user.getSelfUserInfo({
+			getSelfUserInfoRequest: undefined,
+			appSettingsStore: undefined,
+			selfUserInfoStore: undefined,
+			headerCookie: useRequestHeaders(["cookie"]),
+		});
+		if (success && result?.uid !== undefined) return BigInt(result.uid);
+		return new Error("你尚未登录，请登录后再试");
+	} catch { return new Error("你的登录信息已失效，请重新登录"); }
 }
