@@ -50,6 +50,21 @@ TypeScript 中使用双引号和语句分号。
 - Composable 可复用的 Vue 组合逻辑函数以 `use` 前缀命名（如 `useBackgroundImages`）
 - 本地化字符串键名采用下划线形式命名（如 `verify_new_email`）
 
+### UI 样式与主题色
+
+- 优先复用 `assets/styles/theme/` 中的设计令牌与 Mixin（如 `@include round-small`、`@include round-large`、`@include chip-shadow`、`c(...)`），保持与现有组件一致的视觉语言；状态标签与徽章优先采用 `round-small` 搭配无描边色块（如 `c(accent-10)` 浅底或 `c(accent)` 实心底），避免引入 `1px` 细描边胶囊样式。
+- 需要独立于全局主题的语义色（如 `blue`、`yellow`、`red`）时，复用 `.force-color` 与预设色板类名，并在浅底色块上留意深色模式（`html.dark &`）下的前景对比度（如使用 `c(accent-80)` 或 `c(icon-color)`）。
+
+### 图标规范
+
+- `assets/icons/` 中的通用 UI 图标优先采用 **Material Icons Rounded**（`24×24` `viewBox`），新增 SVG 时移除内联 `fill` 属性（由 `Icon.vue` 统一通过 `currentColor` 着色），可使用 `pnpm compact-svg <path>` 清理。
+- 在 `nuxt dev` 运行期间新增 SVG 图标后，若页面未显示新图标，通常是命中了 `.nuxt/cache/nuxt/icon` 中的旧 Nitro 缓存；清理该缓存目录并硬刷新浏览器即可。
+
+### 本地化文案
+
+- 仅在 `i18n/locales/English.ts` 中新增或修改源字符串，禁止直接编辑其他语言文件（其他语言由 Crowdin 托管，本地修改会被覆盖）。
+- 键名应尽量与英文源文案语义一一对应，短标签英文采用 Title Case，面向用户的通用状态与术语优先参考主流国际平台的惯例用语。
+
 ### 文档注释（JSDoc / TSDoc / SassDoc）
 
 所有文档注释（如 JSDoc）应采用中文编写，遵循 Markdown 语法格式，中西文之间需插入一个半角空格。正文部分正确使用标点符号，如句末不得省略句号；标题部分句末严禁添加句号。
