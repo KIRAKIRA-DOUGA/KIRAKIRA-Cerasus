@@ -835,4 +835,9 @@ export default {
 	},
 	unknown: "Unknown",
 	edit_video: "Edit video",
+	video_status: {
+		processing: "Processing",
+		under_review: "Under Review",
+		rejected: "Rejected",
+	},
 } as const;

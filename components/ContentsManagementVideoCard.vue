@@ -1,6 +1,13 @@
 <docs>
+	# 内容管理视频卡片
 
+	用于展示创作者已上传的视频条目，支持显示处理中、审核中与审核未通过状态徽章，并提供编辑与删除操作。
 </docs>
+
+<script lang="ts">
+	/** 内容管理视频卡片的视频状态。 */
+	export type ContentsManagementVideoStatus = "published" | "processing" | "under_review" | "rejected";
+</script>
 
 <script setup lang="ts">
 	const { t } = useI18n();
@@ -20,10 +27,52 @@
 		uploader?: string;
 		uploaderId?: number;
 		duration?: Duration;
+		/** 视频状态，未传入或为已发布时不显示状态标签。 */
+		status?: ContentsManagementVideoStatus;
+		/** 审核未通过原因，仅在审核未通过状态时作为提示显示。 */
+		rejectReason?: string;
 	}>();
 	const emits = defineEmits<{
 		deleted: [videoId: number];
 	}>();
+
+	type VideoStatusMeta = {
+		/** 语义色板类名。 */
+		color: "blue" | "yellow" | "red";
+		/** 状态文案。 */
+		label: string;
+		/** 图标名称。 */
+		icon?: DeclaredIcons;
+		/** 是否显示加载中的进度环？ */
+		loading?: boolean;
+	};
+
+	const statusMeta = computed<VideoStatusMeta | null>(() => {
+		switch (props.status) {
+			case "processing":
+				return {
+					color: "blue",
+					label: t("video_status.processing"),
+					loading: true,
+				};
+			case "under_review":
+				return {
+					color: "yellow",
+					label: t("video_status.under_review"),
+					icon: "gavel",
+				};
+			case "rejected":
+				return {
+					color: "red",
+					label: t("video_status.rejected"),
+					icon: "gavel",
+				};
+			default:
+				return null;
+		}
+	});
+
+	const statusTooltip = computed(() => props.status === "rejected" ? props.rejectReason?.trim() || undefined : undefined);
 
 	const flyoutDeleteConfirm = ref<FlyoutModel>();
 	const isDeleting = ref(false);
@@ -82,9 +131,20 @@
 				</div>
 			</LocaleLink>
 			<div class="text-wrapper">
-				<div>
+				<div class="header">
 					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
 					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
+					<span
+						v-if="statusMeta"
+						v-tooltip:bottom="statusTooltip"
+						class="status-badge force-color"
+						:class="statusMeta.color"
+						role="status"
+					>
+						<ProgressRing v-if="statusMeta.loading" />
+						<Icon v-else :name="statusMeta.icon!" />
+						<span>{{ statusMeta.label }}</span>
+					</span>
 				</div>
 				<p class="counts">
 					<CountItem v-if="viewCount !== undefined" icon="play" :value="viewCount" />
@@ -130,6 +190,7 @@
 	.info {
 		display: flex;
 		flex-grow: 1;
+		min-width: 0;
 	}
 
 	.cover-wrapper {
@@ -173,8 +234,16 @@
 	.text-wrapper {
 		display: flex;
 		flex-direction: column;
+		gap: 8px;
 		justify-content: space-between;
+		min-width: 0;
 		color: c(icon-color);
+
+		.header {
+			display: flex;
+			flex-direction: column;
+			align-items: start;
+		}
 
 		.title {
 			color: c(text-color);
@@ -187,7 +256,37 @@
 
 		.counts {
 			display: flex;
-			gap: 16px;
+			flex-wrap: wrap;
+			gap: 4px 16px;
+		}
+	}
+
+	.status-badge {
+		@include round-small;
+		display: inline-flex;
+		gap: 4px;
+		align-items: center;
+		height: 24px;
+		margin-top: 4px;
+		padding: 0 8px;
+		color: c(accent);
+		font-size: 12px;
+		font-weight: 500;
+		white-space: nowrap;
+		background-color: c(accent-10);
+
+		html.dark & {
+			color: c(accent-80);
+		}
+
+		.icon {
+			font-size: 16px;
+		}
+
+		.progress-ring {
+			--size: 14px;
+			--thickness: 2px;
+			color: currentColor;
 		}
 	}
 
