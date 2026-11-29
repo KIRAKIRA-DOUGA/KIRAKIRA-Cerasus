@@ -819,6 +819,8 @@ export type AdminGetUserInfoResponseDto = {
 	result?: (
 		GetUserInfoByUidResponseDto["result"] & {
 			uid: number;
+			/** 管理员查看的目标账号 UUID */
+			UUID: string;
 			/** 审核页面显示的邮箱 */
 			email?: string;
 			/** 注册时使用的邀请码 */
