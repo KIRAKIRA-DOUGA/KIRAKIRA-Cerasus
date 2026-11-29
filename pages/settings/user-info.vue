@@ -4,6 +4,7 @@
 </docs>
 
 <script setup lang="ts">
+	type AdminUser = NonNullable<AdminGetUserInfoResponseDto["result"]>[number];
 	const selfUserInfoStore = useSelfUserInfoStore();
 	const isAdmin = computed(() => selfUserInfoStore.userInfo.roles?.includes("administrator"));
 
@@ -29,8 +30,8 @@
 	const isOpeningClearUserInfoAlert = ref(false);
 	const showClearUserInfoAlert = ref(false);
 	const isClearingUserInfo = ref(false);
-	const clearedUid = ref();
-	const clearedUserInfo = ref<GetUserInfoByUidResponseDto["result"]>();
+	const clearedUid = ref<string | number>("");
+	const clearedUserInfo = ref<AdminUser>();
 
 	const disableCurrentPageEffect = ref(false); // 是否禁用 currentPage 的 watch 副作用被执行
 
@@ -57,16 +58,23 @@
 
 	/**
 	 * 管理员通过用户信息审核
-	 * @param uid - 用户公开 UID
+	 * @param user - 管理员选中审核的用户
 	 */
-	async function approveUserInfo(uid: number) {
-		const approveUserInfoRequest: ApproveUserInfoRequestDto = {
-			uid,
-		};
-		const approveUserInfoResult = await api.user.approveUserInfo(approveUserInfoRequest);
-		if (approveUserInfoResult.success) {
-			await adminGetUserInfo();
-			useToast("审核通过！", "success");
+	async function approveUserInfo(user: AdminUser) {
+		if (!isAdmin.value) return;
+		if (typeof user.UUID !== "string" || !user.UUID.trim()) {
+			useToast("无法核对目标用户，请刷新列表", "error");
+			return;
+		}
+		try {
+			const result = await api.user.approveUserInfo({ uid: user.uid, uuid: user.UUID });
+			if (result.success) {
+				await adminGetUserInfo();
+				useToast("审核通过！", "success");
+			} else
+				useToast(result.message ?? "审核失败", "error");
+		} catch {
+			useToast("审核请求失败，请刷新后确认结果", "error");
 		}
 	}
 
@@ -74,46 +82,54 @@
 	 * 打开清理用户信息警告框
 	 */
 	async function openClearUserInfoAlert() {
-		const uid = clearedUid.value;
-		if (uid === undefined || uid === null || uid <= 0) {
+		if (!isAdmin.value || isOpeningClearUserInfoAlert.value || isClearingUserInfo.value) return;
+		clearedUserInfo.value = undefined;
+		const inputUid = String(clearedUid.value).trim();
+		const uid = Number(inputUid);
+		if (!/^\d+$/.test(inputUid) || !Number.isSafeInteger(uid)) {
 			useToast("用户 UID 不合法", "error");
 			return;
 		}
 		isOpeningClearUserInfoAlert.value = true;
-		const getUserInfoByUidRequest: GetUserInfoByUidRequestDto = {
-			uid,
-		};
-		const clearedUserInfoResult = await api.user.getUserInfo(getUserInfoByUidRequest);
-		if (clearedUserInfoResult.success && clearedUserInfoResult.result) {
-			clearedUserInfo.value = clearedUserInfoResult.result;
+		try {
+			const result = await api.user.adminGetUserInfo(false, 1, 1, {}, uid);
+			if (String(clearedUid.value).trim() !== inputUid) return;
+			const target = result.result?.[0];
+			if (!result.success || target?.uid !== uid || typeof target.UUID !== "string" || !target.UUID.trim()) {
+				useToast("无法核对目标用户，请检查 UID 是否正确", "error", 5000);
+				return;
+			}
+			clearedUserInfo.value = target;
 			showClearUserInfoAlert.value = true;
-		} else
+		} catch {
 			useToast("无法获取目标用户数据，请检查 UID 是否正确", "error", 5000);
-		isOpeningClearUserInfoAlert.value = false;
+		} finally {
+			isOpeningClearUserInfoAlert.value = false;
+		}
 	}
 
 	/**
 	 * 管理员清空某个用户的信息
 	 */
 	async function clearUserInfo() {
-		const uid = clearedUid.value;
-		if (uid === undefined || uid === null || uid <= 0) {
-			useToast("用户 UID 不合法", "error");
-			return;
-		}
+		const target = clearedUserInfo.value;
+		if (!isAdmin.value || !showClearUserInfoAlert.value || !target || isClearingUserInfo.value) return;
 		isClearingUserInfo.value = true;
-		const adminClearUserInfoRequest: AdminClearUserInfoRequestDto = {
-			uid: parseInt(uid, 10),
-		};
-		const adminClearUserInfoResult = await api.user.adminClearUserInfo(adminClearUserInfoRequest);
-		if (adminClearUserInfoResult.success) {
-			showClearUserInfoAlert.value = false;
-			clearedUid.value = undefined;
-			await adminGetUserInfo();
-			useToast("用户信息已清理", "success");
-		} else
-			useToast("无法清理目标用户信息，请检查 UID 是否正确", "error", 5000);
-		isClearingUserInfo.value = false;
+		try {
+			const result = await api.user.adminClearUserInfo({ uid: target.uid, uuid: target.UUID });
+			if (result.success) {
+				showClearUserInfoAlert.value = false;
+				clearedUid.value = "";
+				clearedUserInfo.value = undefined;
+				await adminGetUserInfo();
+				useToast("用户信息已清理", "success");
+			} else
+				useToast(result.message ?? "无法清理目标用户信息", "error", 5000);
+		} catch {
+			useToast("清理请求失败，请刷新后确认结果", "error", 5000);
+		} finally {
+			isClearingUserInfo.value = false;
+		}
 	}
 
 	watch(isOnlyShowUserInfoUpdatedAfterReview, async () => {
@@ -149,7 +165,7 @@
 	<div>
 		<!-- NOTE: 缺少多语言，但本页已废弃。 -->
 		<Alert v-model="showClearUserInfoAlert" static>
-			<h4>确定要清除这个用户的信息吗？</h4>
+			<h4>确定要清除 UID {{ clearedUserInfo?.uid }} 的用户信息吗？</h4>
 			<p>该用户的用户名、昵称、头像、签名、性别、用户 TAG 和 生日等用户信息将会被清空。</p>
 			<p>清空资料后，系统将生成一个随机用户名。</p>
 
@@ -239,7 +255,7 @@
 				icon="account_circle"
 				:details="`UID ${user.uid}` + (user.signature?.trim() ? ` - ${user.signature}` : '')"
 				trailingIcon="check"
-				@trailingIconClick="() => approveUserInfo(user.uid)"
+				@trailingIconClick="() => approveUserInfo(user)"
 			>
 				<div class="name">
 					<span class="nickname">{{ user.userNickname }}</span>

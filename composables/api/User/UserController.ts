@@ -412,13 +412,17 @@ export const getBlockedUser = async (headerCookie: { cookie?: string | undefined
  * @param page - 当前在第几页
  * @param pageSize - 每页显示多少项目
  * @param headerCookie - 从客户端发起 SSR 请求时传递的 Header 中的 Cookie 部分，在 SSR 时将其转交给后端 API
+ * @param uid - 指定时仅查询该 UID 对应的账号
  * @returns - 管理员获取用户信息的请求响应
  */
-export const adminGetUserInfo = async (isOnlyShowUserInfoUpdatedAfterReview: boolean, page: number, pageSize: number, headerCookie: { cookie?: string | undefined }): Promise<AdminGetUserInfoResponseDto> => {
+export const adminGetUserInfo = async (isOnlyShowUserInfoUpdatedAfterReview: boolean, page: number, pageSize: number, headerCookie: { cookie?: string | undefined }, uid?: number): Promise<AdminGetUserInfoResponseDto> => {
 	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
 	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const result = await $fetch(`${USER_API_URI}/adminGetUserInfo?isOnlyShowUserInfoUpdatedAfterReview=${isOnlyShowUserInfoUpdatedAfterReview}&page=${page}&pageSize=${pageSize}`, { headers: headerCookie, credentials: "include" });
-	return result as AdminGetUserInfoResponseDto;
+	return await $fetch<AdminGetUserInfoResponseDto>(`${USER_API_URI}/adminGetUserInfo`, {
+		query: { isOnlyShowUserInfoUpdatedAfterReview, page, pageSize, uid },
+		headers: headerCookie,
+		credentials: "include",
+	});
 };
 
 /**

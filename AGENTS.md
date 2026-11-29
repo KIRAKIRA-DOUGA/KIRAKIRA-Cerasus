@@ -3,7 +3,8 @@
 ## User Identity and Privacy
 
 - Authenticate actions on the caller's own account with the private user UUID and a verified session or token. Read the caller's identity from that session. A public UID or a user identifier in the request body cannot establish who is calling.
-- Use the public UID to look up, display, or interact with another user. Keep user UUIDs private to their authenticated owners, including in nested response data, error messages, public URLs, and filenames. The administrator-only role management UI may obtain the target user's UUID from `/rbac/adminGetUserRolesByUid` and submit it with that same user's UID to `/rbac/adminUpdateUserRole`. Administrators with permission for `/user/adminGetUserInfo` may also receive each listed account's UUID in `result[].UUID`. Ordinary user profiles and lists must not expose user UUIDs. Keep user UUIDs used for database joins on the server. UUIDs belonging to resources such as roles and groups are separate identifiers.
+- Use the public UID to look up, display, or interact with another user. Ordinary users may receive only their own UUID, including in nested response data. Keep user UUIDs out of error messages, public URLs, and filenames. Keep user UUIDs used for database joins on the server. UUIDs belonging to resources such as roles and groups are separate identifiers.
+- For high-risk administrative actions on a user account, submit the target's public `uid` and private `uuid` together from the same confirmed account. Administrators with the endpoint's permission can obtain these identifiers from `/user/adminGetUserInfo` for approving, editing, or clearing profiles (the list field is `result[].UUID`), or from `/rbac/adminGetUserRolesByUid` for role changes, including bans and unbans. Send the identifiers in the request body and authenticate the administrator separately.
 
 ## Project Structure
 
