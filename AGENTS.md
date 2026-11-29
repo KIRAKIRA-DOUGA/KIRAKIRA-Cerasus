@@ -8,7 +8,7 @@ KIRAKIRA Cerasus 是一个基于 Nuxt 和 Vue 前端项目，源代码位于仓�
 - `pages/`：路由
 - `components/`：组件
 - `layouts/`：布局
-- `middleware/`：API 中间件
+- `middleware/`：Nuxt 路由中间件
 - `composables/`：可复用的 Vue 组合逻辑
 - `composables/api/`：API 客户端
 - `stores/`：Pinia 状态
@@ -28,8 +28,6 @@ KIRAKIRA Cerasus 是一个基于 Nuxt 和 Vue 前端项目，源代码位于仓�
 ## 构建与开发
 
 请使用 `.nvmrc` 指定的 Node.js LTS 版本，以及 `package.json` 中固定的 pnpm 版本，并在仓库根目录运行命令。
-
-依赖操作请使用计算机现有的 pnpm store。任务创建的临时文件、日志和验证产物应保留在仓库的 `node_modules/.cache/` 中。不要创建临时 pnpm store，也不要将任务产物放入 `/tmp`、`/private/tmp` 或 `$TMPDIR`。
 
 - `pnpm install` 安装依赖并准备 Nuxt 的生成文件。
 - `pnpm dev:local` 启动 HTTPS 前端，通常运行于 `https://localhost:3000`，并要求在 `https://localhost:30000` 上单独运行 Rosales 后端。
@@ -76,8 +74,8 @@ JSDoc 中所有的@标签必须使用统一的名称，例如应该使用 `@retu
 
 ## 测试
 
-请在本地浏览器中测试变更后的流程，并使用 `/dev/components` 检查可复用 UI。独立的 `plugins/postcss/*.test.ts` 脚本会输出转换后的 CSS 以供检查。目前使用 `pnpm exec tsx <file>`运行这些脚本时，需要解决 TypeScript 别名解析错误，并提供未声明的 `postcss-selector-parser` 依赖。该项目没有包级测试脚本或覆盖率要求。
+请在本地浏览器中测试变更后的流程，并使用 `/dev/components` 检查可复用 UI。独立的 `plugins/postcss/*.test.ts` 脚本可用于输出并检查 PostCSS 插件转换后的 CSS。
 
 ## 提交与拉取请求
 
-请使用*约定式提交*格式，例如 `fix(search): disable auto focus`。Husky 会通过 Commitlint 检查提交信息。目标分支为 `develop`，描述变更内容及验证方式，并在适用时关联或关闭相关议题。对于可见的用户界面变更，请附上截图从而有助于审查。
+请使用*约定式提交*格式，例如 `fix(search): disable auto focus`。Husky 会通过 Commitlint 检查提交信息。目标分支为 `develop`，描述变更内容及验证方式，并在适用时关联或关闭相关议题。如有可见的 UI 变更，请附上截图以便审查。
