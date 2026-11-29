@@ -60,6 +60,8 @@ type FeedGroup = {
 	feedGroupUuid: string;
 	/** 动态分组的名称 - 非空 */
 	feedGroupName: string;
+	/** 动态分组创建者的公开 UID - 非空 */
+	feedGroupCreatorUid: number;
 	/** 动态分组中成员的公开 UID - 非空 */
 	uidList: number[];
 	/** 动态分组的自定义封面 */
