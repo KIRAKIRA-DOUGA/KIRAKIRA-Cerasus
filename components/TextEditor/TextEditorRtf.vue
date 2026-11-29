@@ -1,5 +1,4 @@
 <script setup lang="tsx">
-	import { Underline } from "@tiptap/extension-underline";
 	import StarterKit from "@tiptap/starter-kit";
 	import { type Editor, EditorContent, type JSONContent, useEditor } from "@tiptap/vue-3";
 	import VueComponent, { getEditorContentLength, isSafeEditorLink } from "helpers/editor-extension";
@@ -128,6 +127,10 @@
 	const starterKit = StarterKit.configure({
 		bold: checkFeatureEnabled("bold") ? {} : false,
 		italic: checkFeatureEnabled("italic") ? {} : false,
+		underline: checkFeatureEnabled("underline") ? {} : false,
+		link: false,
+		listKeymap: false,
+		trailingNode: false,
 		strike: checkFeatureEnabled("strike") ? {} : false,
 		code: checkFeatureEnabled("code") ? {} : false,
 		codeBlock: checkFeatureEnabled("code-block") ? {} : false,
@@ -163,7 +166,6 @@
 	const editor = useEditor({
 		extensions: [
 			starterKit,
-			...checkFeatureEnabled("underline") ? [Underline] : [],
 			...checkFeatureEnabled("link") ? [VueComponent.Link] : [],
 			...checkFeatureEnabled("text-color") ? [VueComponent.TextColor] : [],
 			...checkFeatureEnabled("video-component") ? [VueComponent.ThumbVideo] : [],
@@ -183,7 +185,7 @@
 			updateContentState(editor);
 			const proseMirror = editor.view.dom;
 			addEventListeners(proseMirror, "keydown", "keyup", e => stopPropagationExceptKey(e, "F11", "Ctrl + KeyM"));
-			proseMirror.addEventListener("input", e => emits("input", e as InputEvent));
+			proseMirror.addEventListener("input", e => emits("input", e));
 			proseMirror.addEventListener("keydown", e => emits("keydown", e));
 			proseMirror.addEventListener("keyup", e => emits("keyup", e));
 		},
@@ -392,7 +394,7 @@
 
 	// Clear editor content and reset validation state.
 	function clearContent() {
-		editor.value?.commands.clearContent();
+		editor.value?.commands.clearContent(false);
 		textLength.value = 0;
 		hasRequiredContent.value = false;
 		validationRequested.value = false;
@@ -589,22 +591,22 @@
 				padding: 12px 14px;
 				overflow: auto;
 				color: c(text-color);
+				white-space: pre-wrap;
+				word-break: normal;
+				overflow-wrap: normal;
+				tab-size: 4;
 				background-color: c(main-fg, 8%);
 				border: 1px solid c(main-fg, 18%);
-				white-space: pre-wrap;
-				overflow-wrap: normal;
-				word-break: normal;
-				tab-size: 4;
 
 				code {
 					padding: 0;
 					font-size: inherit;
 					line-height: inherit;
+					white-space: inherit;
 					background: none;
 					border: 0;
 					border-radius: 0;
 					box-shadow: none;
-					white-space: inherit;
 				}
 			}
 

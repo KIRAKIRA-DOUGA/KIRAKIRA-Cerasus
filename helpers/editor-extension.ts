@@ -101,7 +101,7 @@ const Link = Mark.create({
 		return [{
 			tag: "a[href]",
 			getAttrs: element => {
-				const href = (element as HTMLElement).getAttribute("href");
+				const href = element.getAttribute("href");
 				return href && isSafeEditorLink(href) ? { href } : false;
 			},
 		}];

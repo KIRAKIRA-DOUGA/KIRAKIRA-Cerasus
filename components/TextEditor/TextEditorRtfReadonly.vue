@@ -1,5 +1,4 @@
 <script setup lang="tsx">
-	import { Underline } from "@tiptap/extension-underline";
 	import StarterKit from "@tiptap/starter-kit";
 	import { EditorContent, type JSONContent, useEditor } from "@tiptap/vue-3";
 	import VueComponent from "helpers/editor-extension";
@@ -13,8 +12,10 @@
 		extensions: [
 			StarterKit.configure({
 				hardBreak: { HTMLAttributes: { class: "soft-break" } },
+				link: false,
+				listKeymap: false,
+				trailingNode: false,
 			}),
-			Underline,
 			VueComponent.Link,
 			VueComponent.TextColor,
 			VueComponent.ThumbVideo,
@@ -112,22 +113,22 @@
 			padding: 12px 14px;
 			overflow: auto;
 			color: c(text-color);
+			white-space: pre-wrap;
+			word-break: normal;
+			overflow-wrap: normal;
+			tab-size: 4;
 			background-color: c(main-fg, 8%);
 			border: 1px solid c(main-fg, 18%);
-			white-space: pre-wrap;
-			overflow-wrap: normal;
-			word-break: normal;
-			tab-size: 4;
 
 			code {
 				padding: 0;
 				font-size: inherit;
 				line-height: inherit;
+				white-space: inherit;
 				background: none;
 				border: 0;
 				border-radius: 0;
 				box-shadow: none;
-				white-space: inherit;
 			}
 		}
 	}

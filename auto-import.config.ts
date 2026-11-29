@@ -11,12 +11,15 @@ const autoImport: AutoImportConfig = {
 	"variable-name-conversion": [
 		["default", "VariableName"],
 	],
-	"temporal-polyfill": [
+	"temporal-polyfill/full": [
 		"Temporal",
 	],
-	["smooth-value/vue"]: [
+	"smooth-value/vue": [
 		"useSmoothValue",
 		"getSpringByFps",
+	],
+	"to-plain": [
+		["default", "toPlain"],
 	],
 };
 

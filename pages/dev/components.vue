@@ -4,6 +4,7 @@
 	import animationData from "lotties/spinner-dev1.json";
 
 	const { t } = useI18n();
+	const selfUserInfoStore = useSelfUserInfoStore();
 
 	const useSyncLaxKiraCookieOptions = { isWatchCookieRef: true, isSyncSettings: true, isListenLoginEvent: true, sameSite: "lax" } as const;
 
@@ -60,6 +61,10 @@
 	const timecode = ref(new Duration(0));
 	const time = ref(Temporal.Now.plainTimeISO());
 	const date = ref(Temporal.Now.plainDateISO().withCalendar("gregory"));
+	const dateRange = {
+		min: { gregory: { year: 1900, month: 1, day: 1 } },
+		max: { gregory: { year: 2100, month: 12, day: 31 } },
+	};
 
 	/**
 	 * 单击按钮事件。
@@ -172,7 +177,7 @@
 			<TextBox v-model="inputValue" placeholder="小小的软软的香香的" :style="{ '--size': 'small' }" />
 			<TextBox v-model="inputValue" icon="kaomoji" required placeholder="正常的" />
 			<TextBox v-model="inputValue" icon="emotions" placeholder="XL TECHNO -More Dance Remix-" :style="{ '--size': 'large' }" />
-			<SendVerificationCode v-model="inputValue" />
+			<SendVerificationCode v-model="inputValue" verificationCodeFor="registration" />
 			<em>所有输入框的内容同时输入属正常现象，因为懒得做三个变量。</em>
 			<hr />
 			<p>他有没有可能是演的，他是不是演的呢？</p>
@@ -196,7 +201,8 @@
 			<hr />
 			<p>时间码</p><TimecodePicker v-model="timecode" />
 			<p>时间</p><TimePicker v-model="time" />
-			<p>日期</p><DatePicker v-model="date" />
+			<p>日期</p><DatePicker v-model="date" :range="dateRange" />
+			<p id="gregorian-date-picker">{{ $t("calendar.gregory") }}</p><DatePicker v-model="date" :range="dateRange" fixedCalendar="gregory" hideWeekday />
 			<hr />
 			<HeadingComments :count="233" />
 			<hr />
