@@ -3,7 +3,7 @@
 ## User Identity and Privacy
 
 - Authenticate actions on the caller's own account with the private user UUID and a verified session or token. Read the caller's identity from that session. A public UID or a user identifier in the request body cannot establish who is calling.
-- Use the public UID to look up, display, or interact with another user. Only the authenticated owner may receive their own user UUID. This also applies to administrators, nested response data, error messages, public URLs, and filenames. Keep user UUIDs used for database joins on the server. UUIDs belonging to resources such as roles and groups are separate identifiers.
+- Use the public UID to look up, display, or interact with another user. Keep user UUIDs private to their authenticated owners, including in nested response data, error messages, public URLs, and filenames. The administrator-only role management UI may obtain the target user's UUID from `/rbac/adminGetUserRolesByUid` and submit it with that same user's UID to `/rbac/adminUpdateUserRole`. Ordinary user profiles and lists must not expose user UUIDs. Keep user UUIDs used for database joins on the server. UUIDs belonging to resources such as roles and groups are separate identifiers.
 
 ## Project Structure
 

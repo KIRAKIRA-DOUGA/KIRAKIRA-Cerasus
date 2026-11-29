@@ -9,7 +9,8 @@
 
 	const showBlockUserAlert = ref(false);
 	const isOpeningBlockUserAlert = ref(false);
-	const criminalUid = ref();
+	const criminalUid = ref<string | number>("");
+	const selectedUid = ref<number>();
 	const criminalUserInfo = ref<GetUserInfoByUidResponseDto["result"]>();
 	const isBlockingUser = ref(false);
 
@@ -19,8 +20,11 @@
 	 * 开启封锁用户的警告框
 	 */
 	async function openBlockUserAlert() {
-		const uid = parseInt(criminalUid.value, 10);
-		if (criminalUid.value === null || criminalUid.value === undefined || uid < 0) {
+		if (!isAdmin.value || isOpeningBlockUserAlert.value) return;
+		selectedUid.value = undefined;
+		const inputUid = String(criminalUid.value).trim();
+		const uid = Number(inputUid);
+		if (!/^\d+$/.test(inputUid) || !Number.isSafeInteger(uid)) {
 			useToast("未正确输入 UID", "error", 5000);
 			return;
 		}
@@ -28,39 +32,42 @@
 		const getUserInfoByUidRequest: GetUserInfoByUidRequestDto = {
 			uid,
 		};
-		const criminalUserInfoResult = await api.user.getUserInfo(getUserInfoByUidRequest);
-		if (criminalUserInfoResult.success && criminalUserInfoResult.result) {
-			criminalUserInfo.value = criminalUserInfoResult.result;
-			showBlockUserAlert.value = true;
-		} else
+		try {
+			const criminalUserInfoResult = await api.user.getUserInfo(getUserInfoByUidRequest);
+			if (criminalUserInfoResult.success && criminalUserInfoResult.result) {
+				selectedUid.value = uid;
+				criminalUserInfo.value = criminalUserInfoResult.result;
+				showBlockUserAlert.value = true;
+			} else
+				useToast("无法获取目标用户数据，请检查 UID 是否正确", "error", 5000);
+		} catch {
 			useToast("无法获取目标用户数据，请检查 UID 是否正确", "error", 5000);
-		isOpeningBlockUserAlert.value = false;
+		} finally {
+			isOpeningBlockUserAlert.value = false;
+		}
 	}
 
 	/**
 	 * 封锁一个用户
 	 */
 	async function blockUser() {
-		const uid = parseInt(criminalUid.value, 10);
-		if (criminalUid.value === null || criminalUid.value === undefined || uid < 0) {
-			useToast("未正确输入 UID", "error", 5000);
-			return;
-		}
+		const uid = selectedUid.value;
+		if (!isAdmin.value || !showBlockUserAlert.value || uid === undefined || isBlockingUser.value) return;
 		isBlockingUser.value = true;
-		const adminUpdateUserRoleRequest: AdminUpdateUserRoleRequestDto = {
-			uid,
-
-			newRoles: ["blocked"],
-		};
-		const setUserRoleToBlockedResult = await api.rbac.adminUpdateUserRoleController(adminUpdateUserRoleRequest);
-		if (setUserRoleToBlockedResult.success) {
-			showBlockUserAlert.value = false;
-			criminalUid.value = undefined;
-			await getBlockedUser();
-			useToast("用户已封禁", "success");
-		} else
+		try {
+			const result = await api.rbac.adminUpdateUserRoleController(uid, ["blocked"]);
+			if (result.success) {
+				showBlockUserAlert.value = false;
+				criminalUid.value = "";
+				await getBlockedUser();
+				useToast("用户已封禁", "success");
+			} else
+				useToast(result.message ?? "无法封禁目标用户，请检查 UID 是否正确", "error", 5000);
+		} catch {
 			useToast("无法封禁目标用户，请检查 UID 是否正确", "error", 5000);
-		isBlockingUser.value = false;
+		} finally {
+			isBlockingUser.value = false;
+		}
 	}
 
 	/**
@@ -68,15 +75,16 @@
 	 * @param uid - 要重新激活的用户的 UID
 	 */
 	async function reactivateUserByUID(uid: number) {
-		const adminUpdateUserRoleRequest: AdminUpdateUserRoleRequestDto = {
-			uid,
-
-			newRoles: ["user"],
-		};
-		const setUserRoleToBlockedResult = await api.rbac.adminUpdateUserRoleController(adminUpdateUserRoleRequest);
-		if (setUserRoleToBlockedResult.success) {
-			useToast("重新激活成功", "success");
-			await getBlockedUser();
+		if (!isAdmin.value || !Number.isSafeInteger(uid) || uid < 0) return;
+		try {
+			const result = await api.rbac.adminUpdateUserRoleController(uid, ["user"]);
+			if (result.success) {
+				useToast("重新激活成功", "success");
+				await getBlockedUser();
+			} else
+				useToast(result.message ?? "无法重新激活目标用户", "error", 5000);
+		} catch {
+			useToast("无法重新激活目标用户", "error", 5000);
 		}
 	}
 
@@ -85,7 +93,11 @@
 	 */
 	async function getBlockedUser() {
 		const headerCookie = useRequestHeaders(["cookie"]);
-		blockedUser.value = await api.user.getBlockedUser(headerCookie);
+		try {
+			blockedUser.value = await api.user.getBlockedUser(headerCookie);
+		} catch {
+			useToast("无法获取封禁列表，请刷新后重试", "error", 5000);
+		}
 	}
 
 	await getBlockedUser();
@@ -112,6 +124,7 @@
 		<Alert v-model="showBlockUserAlert" static>
 			<!-- NOTE: 缺少多语言，但本页已废弃。 -->
 			<h4>确定要封禁这个用户吗？</h4>
+			<span>UID: {{ selectedUid }}</span>
 			<div class="block-user-display">
 				<div class="user">
 					<UserAvatar :avatar="criminalUserInfo?.avatar" />
