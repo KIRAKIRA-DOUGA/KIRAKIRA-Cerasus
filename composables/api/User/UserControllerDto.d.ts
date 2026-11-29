@@ -341,10 +341,6 @@ export type GetUserBootstrapDataByHintResponseDto = {
 		unitSystemType?: string;
 		/** 是否进入开发者模式 */
 		devMode?: boolean;
-		/** 实验性：启用直角模式 */
-		sharpAppearanceMode?: boolean;
-		/** 实验性：启用扁平模式 */
-		flatAppearanceMode?: boolean;
 	};
 };
 
@@ -497,12 +493,6 @@ export type BasicUserSettingsDto = {
 	userPrivaryVisibilitiesSetting?: UserPrivaryVisibilitiesSettingDto[];
 	/** 用户关联账户的隐私设置 */
 	userLinkedAccountsVisibilitiesSetting?: UserLinkedAccountsVisibilitiesSettingDto[];
-	/** 兼容旧客户端的动态背景设置 */
-	showCssDoodle?: boolean;
-	/** 实验性直角模式 */
-	sharpAppearanceMode?: boolean;
-	/** 实验性扁平模式 */
-	flatAppearanceMode?: boolean;
 };
 
 /**
