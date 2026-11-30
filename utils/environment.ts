@@ -20,11 +20,12 @@ export const environment = {
 				return DEFAULT_BACKEND_URI;
 			}
 			const backendUri = new URL(backendUriInput.trim());
-			const backendUriHref = backendUri.href;
+			let backendUriHref = backendUri.href;
 			if (!backendUriHref) {
 				console.error("ERROR", "System startup failed, the parsed result of the environment variable BACKEND_URL is empty.");
 				return DEFAULT_BACKEND_URI;
 			}
+			if (!backendUriHref.endsWith("/")) backendUriHref += "/";
 			return backendUriHref;
 		} catch (error) {
 			console.error("ERROR", "System startup failed, environment variable BACKEND_URL parsing failed:", error);

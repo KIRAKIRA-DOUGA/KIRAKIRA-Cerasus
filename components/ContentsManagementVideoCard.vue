@@ -1,12 +1,12 @@
 <docs>
 	# 内容管理视频卡片
 
-	用于展示创作者已上传的视频条目，支持显示处理中、审核中与审核未通过状态徽章，并提供编辑与删除操作。
+	用于展示创作者已上传的视频条目，支持显示处理中、处理失败、审核中、审核未通过状态徽章与各分辨率档位转码进度，并提供编辑与删除操作。
 </docs>
 
 <script lang="ts">
 	/** 内容管理视频卡片的视频状态。 */
-	export type ContentsManagementVideoStatus = "published" | "processing" | "under_review" | "rejected";
+	export type ContentsManagementVideoStatus = "published" | "processing" | "failed" | "under_review" | "rejected";
 </script>
 
 <script setup lang="ts">
@@ -31,6 +31,14 @@
 		status?: ContentsManagementVideoStatus;
 		/** 审核未通过原因，仅在审核未通过状态时作为提示显示。 */
 		rejectReason?: string;
+		/** 已完成基础档转码的分 P 数量。 */
+		readyPartCount?: number;
+		/** 总分 P 数量。 */
+		totalPartCount?: number;
+		/** 各分 P 状态摘要。 */
+		partStatuses?: SelfVideoPartStatusDto[];
+		/** 已发布稿件中处于待审核状态的新增分 P 数量。 */
+		pendingPartCount?: number;
 	}>();
 	const emits = defineEmits<{
 		deleted: [videoId: number];
@@ -45,34 +53,78 @@
 		icon?: DeclaredIcons;
 		/** 是否显示加载中的进度环？ */
 		loading?: boolean;
+		/** 状态详细提示。 */
+		tooltip?: string;
+		/** 附在状态文案后的补充信息。 */
+		detail?: string;
 	};
 
-	const statusMeta = computed<VideoStatusMeta | null>(() => {
+	const tierStates = computed<{ tier: VideoTierName; state: VideoTierState }[]>(() => {
+		const tierOrder: VideoTierName[] = ["480p", "720p", "1080p"];
+		const statePriority: VideoTierState[] = ["failed", "processing", "queued", "ready", "skipped"];
+		return tierOrder.flatMap(tier => {
+			const states = props.partStatuses?.map(part => part.tiers?.[tier]).filter((state): state is VideoTierState => state !== undefined) ?? [];
+			if (states.length === 0) return [];
+			const state = statePriority.find(priority => states.includes(priority));
+			if (!state || state === "skipped") return [];
+			return [{ tier, state }];
+		});
+	});
+
+	const isTierProcessing = computed(() => props.status !== "processing" && props.status !== "failed" && tierStates.value.some(({ state }) => state === "queued" || state === "processing"));
+
+	const statusBadges = computed<VideoStatusMeta[]>(() => {
+		const badges: VideoStatusMeta[] = [];
+		const partDetail = props.totalPartCount !== undefined && props.totalPartCount > 1 ? t("video_status.part_count", [props.readyPartCount ?? 0, props.totalPartCount]) : undefined;
 		switch (props.status) {
 			case "processing":
-				return {
+				badges.push({
 					color: "blue",
 					label: t("video_status.processing"),
 					loading: true,
-				};
+					detail: partDetail,
+				});
+				break;
+			case "failed":
+				badges.push({
+					color: "red",
+					label: t("video_status.failed"),
+					icon: "error",
+					detail: partDetail,
+				});
+				break;
 			case "under_review":
-				return {
+				badges.push({
 					color: "yellow",
 					label: t("video_status.under_review"),
 					icon: "gavel",
-				};
+				});
+				break;
 			case "rejected":
-				return {
+				badges.push({
 					color: "red",
 					label: t("video_status.rejected"),
 					icon: "gavel",
-				};
+					tooltip: props.rejectReason?.trim() || undefined,
+				});
+				break;
 			default:
-				return null;
+				break;
 		}
+		if (isTierProcessing.value)
+			badges.push({
+				color: "blue",
+				label: t("video_status.processing"),
+				loading: true,
+			});
+		if (props.pendingPartCount !== undefined && props.pendingPartCount > 0)
+			badges.push({
+				color: "yellow",
+				label: t("video_status.parts_under_review", [props.pendingPartCount]),
+				icon: "gavel",
+			});
+		return badges;
 	});
-
-	const statusTooltip = computed(() => props.status === "rejected" ? props.rejectReason?.trim() || undefined : undefined);
 
 	const flyoutDeleteConfirm = ref<FlyoutModel>();
 	const isDeleting = ref(false);
@@ -134,17 +186,34 @@
 				<div class="header">
 					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
 					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
-					<span
-						v-if="statusMeta"
-						v-tooltip:bottom="statusTooltip"
-						class="status-badge force-color"
-						:class="statusMeta.color"
-						role="status"
-					>
-						<ProgressRing v-if="statusMeta.loading" />
-						<Icon v-else :name="statusMeta.icon!" />
-						<span>{{ statusMeta.label }}</span>
-					</span>
+					<div v-if="statusBadges.length > 0" class="status-badges">
+						<span
+							v-for="badge in statusBadges"
+							:key="badge.label"
+							v-tooltip:bottom="badge.tooltip"
+							class="status-badge force-color"
+							:class="badge.color"
+							role="status"
+						>
+							<ProgressRing v-if="badge.loading" />
+							<Icon v-else :name="badge.icon!" />
+							<span>{{ badge.label }}</span>
+							<span v-if="badge.detail" class="detail">{{ badge.detail }}</span>
+						</span>
+						<template v-if="(status === 'processing' || status === 'failed' || isTierProcessing) && tierStates.length > 0">
+							<span
+								v-for="{ tier, state } in tierStates"
+								:key="tier"
+								class="tier-chip"
+								:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
+							>
+								<Icon v-if="state === 'ready'" name="check" />
+								<ProgressRing v-else-if="state === 'processing'" />
+								<Icon v-else-if="state === 'failed'" name="error" />
+								<span>{{ tier.toUpperCase() }}</span>
+							</span>
+						</template>
+					</div>
 				</div>
 				<p class="counts">
 					<CountItem v-if="viewCount !== undefined" icon="play" :value="viewCount" />
@@ -276,6 +345,7 @@
 		.header {
 			display: flex;
 			flex-direction: column;
+			gap: 2px;
 			align-items: start;
 		}
 
@@ -295,18 +365,32 @@
 		}
 	}
 
-	.status-badge {
+	.status-badges {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 4px;
+	}
+
+	@mixin status-chip {
 		@include round-small;
 		display: inline-flex;
 		gap: 4px;
 		align-items: center;
 		height: 24px;
-		margin-top: 4px;
 		padding: 0 8px;
-		color: c(accent);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
+	}
+
+	.status-badge,
+	.tier-chip {
+		@include status-chip;
+	}
+
+	.status-badge {
+		color: c(accent);
 		background-color: c(accent-10);
 
 		html.dark & {
@@ -321,6 +405,42 @@
 			--size: 14px;
 			--thickness: 2px;
 			color: currentColor;
+		}
+
+		.detail {
+			margin-left: 2px;
+			font-variant-numeric: tabular-nums;
+			opacity: 0.7;
+		}
+	}
+
+	.tier-chip {
+		color: c(icon-color);
+		font-variant-numeric: tabular-nums;
+		background-color: c(hover-overlay);
+
+		.icon {
+			font-size: 14px;
+		}
+
+		.progress-ring {
+			--size: 12px;
+			--thickness: 2px;
+			color: currentColor;
+		}
+
+		&.processing,
+		&.failed {
+			color: c(accent);
+			background-color: c(accent-10);
+
+			html.dark & {
+				color: c(accent-80);
+			}
+		}
+
+		&.queued {
+			color: c(gray-40);
 		}
 	}
 

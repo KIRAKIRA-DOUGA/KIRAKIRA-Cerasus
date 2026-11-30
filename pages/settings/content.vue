@@ -8,7 +8,7 @@
 
 	const showDeleteVideoAlert = ref(false);
 	const isOpeningDeleteVideoAlert = ref(false);
-	const deletedVideoId = ref();
+	const deletedVideoId = ref<number>();
 	const deleteVideoInfo = ref<GetVideoByKvidResponseDto["video"]>();
 	const isDeletingVideo = ref(false);
 
@@ -258,6 +258,9 @@
 				>
 					{{ video.title }}
 				</ThumbVideo>
+				<p v-if="video.pendingReview === false && video.videoPart?.some(part => part.pendingReview)" class="pending-parts">
+					新增分 P 待审核：{{ video.videoPart.filter(part => part.pendingReview).map(part => part.videoPartTitle).join("、") }}
+				</p>
 				<div class="button-group">
 					<Button
 						class="secondary"
@@ -284,6 +287,12 @@
 <style scoped lang="scss">
 	.text-box {
 		--size: large;
+	}
+
+	.pending-parts {
+		margin-top: 4px;
+		color: c(text-color, 70%);
+		font-size: 12px;
 	}
 
 	.delete-video {

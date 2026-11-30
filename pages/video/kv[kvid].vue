@@ -20,6 +20,7 @@
 	const route = useRoute();
 	const kvid = +route.params.kvid;
 	const videoSource = ref<string>();
+	const transcodingHeights = ref<number[]>([]);
 	const videoDetails = ref<VideoData>();
 	const isBlockedByUploader = ref(false);
 	const selectedTab = ref("info");
@@ -59,6 +60,7 @@
 			const videoPartData = videoData?.videoPart?.[0]; // TODO: 因为要做 分P 视频，所以这里获取到的视频是一个数组，这里暂时取了数组第 0 位。应改进为读取数组中的所有视频，并根据 id 排序渲染成 分P 列表
 			if (videoData?.title && videoPartData?.link) {
 				videoSource.value = videoPartData.link;
+				transcodingHeights.value = videoPartData.pendingTiers?.map(tier => parseInt(tier, 10)) ?? [];
 				videoDetails.value = {
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
@@ -120,6 +122,7 @@
 				v-if="videoSource !== undefined"
 				:videoId="videoDetails?.videoId ?? 0"
 				:src="videoSource"
+				:transcodingHeights
 				:title
 				:thumbnail
 				v-model:playing="playing"

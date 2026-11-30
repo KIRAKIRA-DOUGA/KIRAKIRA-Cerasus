@@ -63,6 +63,7 @@ export default {
 	confetti: "Confetti",
 	send: "Send",
 	resend: "Resend",
+	refresh: "Refresh",
 	query: "Query",
 	on: "On",
 	off: "Off",
@@ -216,6 +217,7 @@ export default {
 		},
 		quality: {
 			auto: "Auto Quality",
+			transcoding: "Transcoding",
 		},
 		control_bar: {
 			title: "Control Bar",
@@ -441,6 +443,7 @@ export default {
 	more: "More",
 	delete: "Delete",
 	remove: "Remove",
+	drag_to_reorder: "Drag to Reorder",
 	move_forward: "Move Forward",
 	move_backward: "Move Backward",
 	copy: "Copy",
@@ -666,6 +669,10 @@ export default {
 		video_delete_success: "Video deleted~",
 		video_delete_failed: "Failed to delete video. Please try again!",
 		uploaded: "Uploaded~",
+		uploaded_transcoding: "Uploaded~ The video is being transcoded and will be playable after transcoding and review.",
+		submitted_pending_review: "Submitted~ Your video will be published after review.",
+		parts_pending_review: "Saved~ New parts will be published after review.",
+		add_part_requires_cos: "Adding parts is not available for your account yet.",
 		upload_failed: "Upload failed!",
 		edit_failed: "Edit failed!",
 		upload_not_completed: "Upload not completed!",
@@ -736,6 +743,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "Are you sure you want to cancel this upload?",
+		remove_published_parts: "Removed parts will be permanently deleted from the published video when you save. Continue?",
 		clear_profile: "Are you sure you want to clear your profile? (Your avatar will be kept. This action cannot be undone.)",
 		block_user: {
 			title: "Are you sure you want to block this user?",
@@ -837,7 +845,15 @@ export default {
 	edit_video: "Edit video",
 	video_status: {
 		processing: "Processing",
+		failed: "Processing Failed",
 		under_review: "Under Review",
 		rejected: "Rejected",
+		parts_under_review: "{0} New Parts Under Review",
+		part_count: "{0}/{1} Parts",
+	},
+	upload_part_status: {
+		queued: "Waiting",
+		failed: "Failed",
+		done: "Uploaded",
 	},
 } as const;

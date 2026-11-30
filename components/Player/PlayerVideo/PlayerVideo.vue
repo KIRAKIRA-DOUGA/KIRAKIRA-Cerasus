@@ -17,6 +17,8 @@
 		title: string;
 		/** 视频封面地址。 */
 		thumbnail?: string;
+		/** 正在转码中的画质高度列表。 */
+		transcodingHeights?: number[];
 	}>();
 
 	const { t } = useI18n();
@@ -35,6 +37,10 @@
 	const isTimeUpdating = ref(false);
 	const ended = ref(false);
 	const waiting = ref(true);
+	/** 是否正在手动切换画质？切换期间 `playing` 表示用户期望的播放状态，视频元素保持暂停。 */
+	const qualitySwitching = ref(false);
+	let resumeAfterQualitySwitch = false;
+	let qualitySwitchIntervalId: Timeout | undefined;
 	const showStats = ref(false);
 	const splash = ref(true);
 	const showAboutPlayer = ref(false);
@@ -128,6 +134,11 @@
 
 	watch(playing, playing => {
 		if (!video.value) return;
+		// 手动切换画质加载期间只记录播放意图，加载完成后再执行。
+		if (qualitySwitching.value) {
+			resumeAfterQualitySwitch = playing;
+			return;
+		}
 		video.value[playing ? "play" : "pause"]();
 	});
 
@@ -292,6 +303,7 @@
 			player.value.configure({
 				abr: {
 					enabled: autoQuality.value,
+					defaultBandwidthEstimate: 10_000_000, // 提高初始带宽估计（10 Mbps），避免未支持 Network Information API 的浏览器首播落入低清档。
 				},
 				manifest: {
 					dash: {
@@ -333,15 +345,43 @@
 			/**
 			 * 监听错误事件。
 			 */
+			// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
+			let loadedSource = props.src;
+			let refreshing = false;
+			const refreshExpiredSource = async () => {
+				const signed = new URL(loadedSource, location.href).pathname.match(/^\/p\/(\d+)\.[a-f0-9]{64}\/([a-f0-9]{32}\/[a-f0-9]{32})\//);
+				if (!signed || Number(signed[1]) > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
+				refreshing = true;
+				const element = video.value;
+				const instance = player.value;
+				const position = element.currentTime;
+				const resume = !element.paused;
+				try {
+					const detail = await api.video.getVideoByKvid({ videoId: props.videoId });
+					const updated = detail.video?.videoPart.find(part => part.link.includes(`/${signed[2]}/manifest.mpd`));
+					if (!updated || instance !== player.value || updated.link === loadedSource) return;
+					loadedSource = updated.link;
+					await instance.load(updated.link, position);
+					if (resume) await element.play();
+				} catch (error) {
+					console.error("Playback link refresh failed:", error);
+				} finally {
+					refreshing = false;
+				}
+			};
+			eventManager.listen(video.value, "play", refreshExpiredSource);
 			eventManager.listen(player.value, "error", e => {
-				console.error("Error Code:", e.detail.code, "Object:", e.detail);
+				if (e.detail.code === shaka.util.Error.Code.BAD_HTTP_STATUS && e.detail.data[1] === 403)
+					void refreshExpiredSource();
+				else
+					console.error("Error Code:", e.detail.code, "Object:", e.detail);
 			});
 
 			/**
 			 * 加载视频。
 			 */
 			try {
-				await player.value.load(props.src);
+				await player.value.load(loadedSource);
 				if (!autoQuality.value)
 					for (let id = 0; id < tracks.value.length; id++)
 						if (tracks.value[id].height === playerConfig.quality.preferred) {
@@ -349,23 +389,165 @@
 							break;
 						}
 			} catch (error) {
+				await refreshExpiredSource();
 				console.error("ERROR", "Failed to load the video:", error);
 			}
 		}
 	});
 
 	onBeforeUnmount(async () => {
+		clearInterval(qualitySwitchIntervalId);
 		if (player.value) {
 			await player.value.destroy();
 			player.value = undefined;
 		}
 	});
 
+	/** 检查手动切换画质是否完成的轮询间隔（毫秒）。 */
+	const QUALITY_SWITCH_POLL_INTERVAL = 100;
+	/** 清空缓冲是异步执行的，在观察到缓冲被清空前至少等待的时间（毫秒），避免误把旧画质的缓冲当成新画质已就绪。 */
+	const QUALITY_SWITCH_CLEAR_GRACE = 500;
+	/** 当前播放位置之后至少需要缓冲的时长（秒）才视为新画质可以播放。 */
+	const QUALITY_SWITCH_READY_AHEAD = 2;
+	/** 等待新画质可播放的最长时间（毫秒），超时后解除加载状态，避免一直卡在等待中。 */
+	const QUALITY_SWITCH_TIMEOUT = 15_000;
+	/** 等待刷新解码器的 `seeked` 事件的最长时间（毫秒）。 */
+	const QUALITY_SWITCH_SEEK_TIMEOUT = 3000;
+	let qualitySwitchId = 0;
+
+	/**
+	 * 缓冲区间中是否包含从指定时间开始足够长的连续缓冲？
+	 * @param ranges - Shaka 报告的缓冲区间。
+	 * @param time - 当前播放位置（秒）。
+	 * @param duration - 视频总时长（秒）。
+	 * @returns 是否已缓冲足够？
+	 */
+	function hasBufferAhead(ranges: shaka.extern.BufferedRange[], time: number, duration: number) {
+		const target = Math.min(time + QUALITY_SWITCH_READY_AHEAD, duration || Infinity);
+		return ranges.some(range => range.start <= time + 0.1 && range.end >= target - 0.1);
+	}
+
+	/**
+	 * 新画质是否已可以在当前播放位置同步播放音频和画面？\
+	 * 分别检查视频轨与音频轨的缓冲，避免只有音频可播时提前结束等待。
+	 * @param element - 视频元素。
+	 * @param instance - Shaka 播放器实例。
+	 * @returns 是否可以播放？
+	 */
+	function isQualitySwitchReady(element: HTMLVideoElement, instance: shaka.Player) {
+		if (element.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return false;
+		const { video: videoRanges, audio: audioRanges, total } = instance.getBufferedInfo();
+		const time = element.currentTime, duration = element.duration;
+		return hasBufferAhead(videoRanges.length > 0 ? videoRanges : total, time, duration) &&
+			hasBufferAhead(audioRanges.length > 0 ? audioRanges : total, time, duration);
+	}
+
+	/**
+	 * 原地跳转一次以刷新视频解码器，并等待新画质的画面在当前位置解码完成。\
+	 * 清空缓冲后直接接续播放时，解码器可能仍停留在旧画质的帧上，导致画面卡住而音频继续播放。
+	 * @param element - 视频元素。
+	 */
+	function flushVideoDecoder(element: HTMLVideoElement) {
+		return new Promise<void>(resolve => {
+			let timeoutId: Timeout | undefined = undefined;
+			const done = () => {
+				clearTimeout(timeoutId);
+				element.removeEventListener("seeked", done);
+				resolve();
+			};
+			timeoutId = setTimeout(done, QUALITY_SWITCH_SEEK_TIMEOUT);
+			element.addEventListener("seeked", done);
+			element.currentTime = element.currentTime;
+		});
+	}
+
+	/**
+	 * 轮询新画质的缓冲状态，就绪后刷新解码器并结束等待。
+	 * @param element - 视频元素。
+	 * @param instance - Shaka 播放器实例。
+	 * @param switchId - 本次切换的序号，用于丢弃已被后续切换取代的检查。
+	 * @param startTime - 本次切换开始的时间戳（毫秒）。
+	 * @param cleared - 是否已观察到旧画质缓冲被清空？
+	 */
+	function pollQualitySwitch(element: HTMLVideoElement, instance: shaka.Player, switchId: number, startTime: number, cleared: boolean) {
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchIntervalId = setInterval(async () => {
+			const elapsed = Date.now() - startTime;
+			if (elapsed >= QUALITY_SWITCH_TIMEOUT) {
+				finishQualitySwitch();
+				return;
+			}
+			const ready = isQualitySwitchReady(element, instance);
+			if (!ready) cleared = true;
+			if (!ready || !cleared && elapsed < QUALITY_SWITCH_CLEAR_GRACE) return;
+
+			clearInterval(qualitySwitchIntervalId);
+			await flushVideoDecoder(element);
+			if (switchId !== qualitySwitchId || !qualitySwitching.value) return;
+			// 刷新后再确认一次，若期间被拖动到未缓冲位置则继续等待。
+			if (isQualitySwitchReady(element, instance)) finishQualitySwitch();
+			else pollQualitySwitch(element, instance, switchId, startTime, true);
+		}, QUALITY_SWITCH_POLL_INTERVAL);
+	}
+
+	/**
+	 * 结束手动切换画质的等待状态，并按切换前的状态决定是否恢复播放。
+	 */
+	function finishQualitySwitch() {
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchIntervalId = undefined;
+		qualitySwitching.value = false;
+		if (!resumeAfterQualitySwitch) {
+			playing.value = false;
+			return;
+		}
+		resumeAfterQualitySwitch = false;
+		video.value?.play().catch(error => {
+			playing.value = false;
+			console.error("Failed to resume after quality switch:", error);
+		});
+	}
+
+	/**
+	 * 手动切换画质：立即暂停并清空缓冲进入加载等待状态，待当前播放位置的新画质缓冲足够后再恢复播放。\
+	 * 等待期间允许拖动进度条，完成判定始终基于拖动后的播放位置；等待期间的播放请求会被推迟到加载完成后执行。
+	 * @param track - 目标画质轨道。
+	 */
+	function switchQualityManually(track: shaka.extern.Track) {
+		const element = video.value, instance = player.value;
+		if (!element || !instance || track.id === activeTrack.value?.id) return;
+		// 连续切换时第一次切换已暂停视频，需沿用最初的播放状态。
+		resumeAfterQualitySwitch ||= !element.paused;
+		element.pause();
+		qualitySwitching.value = true;
+		instance.selectVariantTrack(track, true);
+		pollQualitySwitch(element, instance, ++qualitySwitchId, Date.now(), false);
+	}
+
+	/**
+	 * 视频开始播放事件；手动切换画质加载期间推迟播放，待新画质就绪后再继续。
+	 */
+	function onPlay() {
+		if (qualitySwitching.value) {
+			resumeAfterQualitySwitch = true;
+			video.value?.pause();
+		}
+		playing.value = true;
+	}
+
+	/**
+	 * 视频暂停事件；手动切换画质加载期间的暂停由切换逻辑发起，不改变用户期望的播放状态。
+	 */
+	function onPause() {
+		if (!qualitySwitching.value) playing.value = false;
+	}
+
 	const selectedTrack = computed({
 		get: () => activeTrack.value,
 		set: track => {
-			player.value?.selectVariantTrack(track!, true);
-			playerConfig.quality.preferred = track!.height!;
+			if (!track) return;
+			switchQualityManually(track);
+			playerConfig.quality.preferred = track.height!;
 		},
 	});
 
@@ -428,7 +610,7 @@
 	 */
 	function onCanPlay(e: Event | { target: EventTarget }) {
 		const video = e.target as HTMLVideoElement;
-		playing.value = !video.paused;
+		if (!qualitySwitching.value) playing.value = !video.paused;
 		duration.value = video.duration;
 		video.preservesPitch = preservesPitch.value;
 		video.volume = volume.value ** 2; // 使用对数音量。
@@ -688,8 +870,8 @@
 					class="player"
 					:class="videoFilterClass"
 					:style="videoFilterStyle"
-					@play="playing = true"
-					@pause="playing = false"
+					@play="onPlay"
+					@pause="onPause"
 					@ratechange="(video!.playbackRate !== 0) && (playbackRate = video!.playbackRate)"
 					@timeupdate="onTimeUpdate"
 					@canplay="onCanPlay"
@@ -708,7 +890,7 @@
 						:style="{ opacity: settings.danmaku.opacity }"
 					/>
 					<PlayerVideoSplash v-model="splash" />
-					<div v-if="splash || waiting" class="waiting">
+					<div v-if="splash || waiting || qualitySwitching" class="waiting">
 						<ProgressRing />
 					</div>
 					<PlayerVideoAbout v-model="showAboutPlayer" :playing />
@@ -738,6 +920,7 @@
 				:toggleFullscreen
 				:buffered
 				:tracks
+				:transcodingHeights
 				:splash
 				:settings
 				:hidden="hideController"
@@ -759,7 +942,7 @@
 					:settings
 				>
 					<template #danmaku>
-						<slot name="danmaku"></slot>
+						<slot name="danmaku" />
 					</template>
 				</LazyPlayerVideoPanel>
 

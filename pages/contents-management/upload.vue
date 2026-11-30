@@ -1,4 +1,7 @@
 <script setup lang="ts">
+	import type { ContentsManagementVideoStatus } from "components/ContentsManagementVideoCard.vue";
+	import { getUploadTarget } from "composables/api/Video/CosUpload";
+
 	definePageMeta({
 		layout: {
 			props: {
@@ -15,25 +18,31 @@
 	const showEditor = ref(false);
 	const files = reactive<File[]>([]);
 
-	const videos = ref<GetVideoByUidResponseDto>();
+	const videos = ref<GetSelfVideosResponseDto>();
 	const totalViewCount = computed(() => videos.value?.videos.reduce((total, video) => total + (video.watchedCount ?? 0), 0));
 	let videoRequestId = 0;
 
 	const selfUserInfoStore = useSelfUserInfoStore();
+	const headerCookie = useRequestHeaders(["cookie"]);
+
+	const selfVideoPublishStatusMap: Record<SelfVideoPublishStatus, ContentsManagementVideoStatus> = {
+		transcoding: "processing",
+		transcode_failed: "failed",
+		pending_review: "under_review",
+		published: "published",
+	};
 
 	/**
-	 * fetch the videos according to the query.
+	 * 获取当前用户的投稿列表。
+	 * @param preserveCurrent - 是否在手动刷新期间保留当前列表？
 	 */
-	async function fetchUserVideoData() {
+	async function fetchUserVideoData(preserveCurrent = false) {
 		const requestId = ++videoRequestId;
 		const uid = selfUserInfoStore.userInfo.uid;
-		videos.value = undefined;
+		if (!preserveCurrent) videos.value = undefined;
 		if (!selfUserInfoStore.isLoggedIn || !uid) return;
 		try {
-			const getVideoByUidRequest: GetVideoByUidRequestDto = {
-				uid,
-			};
-			const videosResponse = await api.video.getVideoByUid(getVideoByUidRequest);
+			const videosResponse = await api.video.getSelfVideos(headerCookie);
 			if (requestId !== videoRequestId) return;
 			if (!videosResponse.success) throw new Error(videosResponse.message);
 			videos.value = videosResponse;
@@ -55,15 +64,21 @@
 	 * @param fileList - 文件列表。
 	 */
 	async function uploaded(fileList: File[]) {
-		// DELETE ME: 该判定仅测试阶段使用
-		if (!selfUserInfoStore.userInfo.roles?.includes("administrator")) {
-			useToast("测试阶段该功能仅限管理员使用。", "warning", 5000);
-			return;
-		}
+		// 旧入口保留管理员试用范围，腾讯云灰度按后端校验过的账号判断。
+		if (!selfUserInfoStore.userInfo.roles?.includes("administrator"))
+			try {
+				if ((await getUploadTarget("provider")).provider !== "cos") {
+					useToast("测试阶段该功能仅限管理员使用。", "warning", 5000);
+					return;
+				}
+			} catch {
+				useToast(t("toast.upload_failed"), "error");
+				return;
+			}
 
 		successfulUploaded.value = true;
 		if (!isPrefersReducedMotion()) await delay(1500);
-		files.push(fileList[0]);
+		files.push(...fileList);
 		showEditor.value = true;
 	}
 
@@ -112,16 +127,20 @@
 	function onChangeFile(e: Event) {
 		const input = e.target as HTMLInputElement;
 		const files = getValidFiles(input.files);
-		// DELETE ME: 该判定仅测试阶段使用
-		if (!selfUserInfoStore.userInfo.roles?.includes("administrator")) {
-			useToast("测试阶段该功能仅限管理员使用。", "warning", 5000);
-			return;
-		}
-
 		if (files.length > 0)
 			uploaded(files);
 		else if (input.files?.length)
 			invalidUploaded();
+	}
+
+	/**
+	 * 清理本次上传的文件与编辑器状态。
+	 */
+	function resetUploadEditor() {
+		arrayClearAll(files);
+		successfulUploaded.value = false;
+		showEditor.value = false;
+		clearFileInput(fileInput);
 	}
 
 	/**
@@ -130,10 +149,15 @@
 	function cancelUpdate() {
 		if (!showEditor.value) return;
 		if (!confirm(t("confirm.cancel_upload"))) return;
-		arrayClearAll(files);
-		successfulUploaded.value = false;
-		showEditor.value = false;
-		clearFileInput(fileInput);
+		resetUploadEditor();
+	}
+
+	/**
+	 * 投稿成功后关闭编辑器并刷新稿件列表。
+	 */
+	async function handleSubmitted() {
+		resetUploadEditor();
+		await fetchUserVideoData();
 	}
 
 	const [DefineCountCard, CountCard] = createReusableTemplate<{
@@ -142,7 +166,7 @@
 		name: string;
 	}>();
 	
-	watch([() => selfUserInfoStore.isLoggedIn, () => selfUserInfoStore.userInfo.uid], fetchUserVideoData);
+	watch([() => selfUserInfoStore.isLoggedIn, () => selfUserInfoStore.userInfo.uid], () => fetchUserVideoData());
 	await fetchUserVideoData();
 </script>
 
@@ -207,17 +231,24 @@
 					<CountCard :value="totalViewCount ?? '—'" icon="play" :name="$t('sort.view')" />
 				</div>
 				<ClientOnly>
+					<div class="list-toolbar">
+						<SoftButton v-tooltip:bottom="$t('refresh')" icon="refresh" @click="fetchUserVideoData(true)" />
+					</div>
 					<div class="video-list">
 						<ContentsManagementVideoCard
 							v-for="video in videos?.videos"
 							:key="video.videoId"
 							:title="video.title"
 							:videoId="video.videoId"
-							:uploader="video.uploader ?? ''"
 							:uploaderId="video.uploaderId"
 							:image="video.image"
 							:date="video.uploadDate !== undefined ? new Date(video.uploadDate) : undefined"
 							:viewCount="video.watchedCount"
+							:status="selfVideoPublishStatusMap[video.publishStatus]"
+							:readyPartCount="video.readyPartCount"
+							:totalPartCount="video.totalPartCount"
+							:partStatuses="video.partStatuses"
+							:pendingPartCount="video.pendingPartCount"
 							:duration="new Duration(0, video.duration ?? 0)"
 							@deleted="removeVideo"
 						/>
@@ -225,7 +256,7 @@
 				</ClientOnly>
 			</div>
 
-			<UploadEditor v-else :isEditing="false" :files="files" />
+			<UploadEditor v-else :isEditing="false" :files="files" @submitted="handleSubmitted" />
 		</Transition>
 	</div>
 </template>
@@ -344,11 +375,18 @@
 		}
 	}
 
+	.list-toolbar {
+		display: flex;
+		justify-content: end;
+		margin-top: 16px;
+		margin-bottom: 8px;
+	}
+
 	.video-list {
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-		margin-block: 16px;
+		margin-bottom: 16px;
 	}
 
 	@keyframes rotation {

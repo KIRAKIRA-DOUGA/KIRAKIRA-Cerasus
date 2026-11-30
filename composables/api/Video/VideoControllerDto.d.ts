@@ -10,6 +10,8 @@ export type VideoPartDto = {
 	videoPartTitle: string;
 	/** 视频直链 */
 	link: string;
+	/** 正在转码中、尚不可播放的分辨率档位。 */
+	pendingTiers?: VideoTierName[];
 };
 
 /**
@@ -17,7 +19,7 @@ export type VideoPartDto = {
  */
 export type UploadVideoRequestDto = {
 	/** 每 P 视频的数据 */
-	videoPart: VideoPartDto[];
+	videoPart: (Omit<VideoPartDto, "link"> & ({ assetId: string } | { link: string }))[];
 	/** 视频标题 */
 	title: string;
 	/** 封面图链接 */
@@ -57,11 +59,25 @@ export type UploadVideoResponseDto = {
 };
 
 /**
- * 编辑视频信息的请求载荷。// TODO: 暂时不包含视频分 P 文件、上传者和时长等文件相关字段
+ * 编辑视频时单个分 P 的期望数据
+ */
+export type EditVideoPartDto = {
+	/** 视频分 P 标题 */
+	videoPartTitle: string;
+	/** 腾讯云上传返回的素材 ID，新增分 P 必须使用 */
+	assetId?: string;
+	/** 历史分 P 的直链，仅用于匹配已有分 P */
+	link?: string;
+};
+
+/**
+ * 编辑视频信息的请求载荷。// TODO: 暂时不包含上传者和时长等文件相关字段
  */
 export type EditVideoRequestDto = Omit<UploadVideoRequestDto, "videoPart" | "uploaderId" | "duration"> & {
 	/** 视频 ID (KVID) */
 	videoId: number;
+	/** 期望的分 P 最终顺序，省略时表示不修改分 P */
+	videoPart?: EditVideoPartDto[];
 };
 
 /**
@@ -212,7 +228,14 @@ export type UploaderGetVideoByKvidResponseDto = {
 	/** 附加的文本消息 */
 	message?: string;
 	/** 请求到的视频的数据 */
-	video?: VideoInfo & {
+	video?: Omit<VideoInfo, "videoPart"> & {
+		/** 视频分 P 数据，创作者可见待审核分 P 及素材标识 */
+		videoPart: (VideoPartDto & {
+			/** 腾讯云 COS 素材标识 */
+			assetId?: string;
+			/** 该分 P 是否待审核？ */
+			pendingReview?: boolean;
+		})[];
 		/** 原作者 */
 		originalAuthor?: string;
 		/** 原视频链接 */
@@ -222,6 +245,144 @@ export type UploaderGetVideoByKvidResponseDto = {
 		/** 声明为原创 */
 		ensureOriginal: boolean;
 	};
+};
+
+export type VideoTierName = "480p" | "720p" | "1080p";
+
+/**
+ * 单个视频分档的处理状态
+ */
+export type VideoTierState = "queued" | "processing" | "ready" | "skipped" | "failed";
+
+/**
+ * 创作者视角下稿件的发布与处理状态
+ */
+export type SelfVideoPublishStatus = "transcoding" | "transcode_failed" | "pending_review" | "published";
+
+/**
+ * 创作者单个分 P 的状态摘要
+ */
+export type SelfVideoPartStatusDto = {
+	/** 分 P ID */
+	id: number;
+	/** 视频分 P 标题 */
+	videoPartTitle: string;
+	/** 素材整体处理状态 */
+	state: "uploading" | "queued" | "processing" | "failed" | "ready";
+	/** 已就绪可播放的分辨率档位列表 */
+	readyTiers: VideoTierName[];
+	/** 各分辨率档位当前处理状态 */
+	tiers?: Partial<Record<VideoTierName, VideoTierState>>;
+	/** 该分 P 是否待审核？ */
+	pendingReview?: boolean;
+};
+
+/**
+ * 创作者本人稿件状态列表中的单个稿件信息
+ */
+export type SelfVideoItemDto = {
+	/** 视频 ID (KVID) */
+	videoId: number;
+	/** 视频标题 */
+	title: string;
+	/** 封面图链接 */
+	image?: string;
+	/** 视频上传的日期，时间戳格式 */
+	uploadDate?: number;
+	/** 视频播放量 */
+	watchedCount?: number;
+	/** 创作者 UID */
+	uploaderId?: number;
+	/** 视频时长，单位 ms */
+	duration?: number;
+	/** 视频描述 */
+	description?: string;
+	/** 是否待审核 */
+	pendingReview: boolean;
+	/** 稿件聚合状态 */
+	publishStatus: SelfVideoPublishStatus;
+	/** 是否仍有高清档位正在后台转码 */
+	hdPending: boolean;
+	/** 已完成基础档转码的分 P 数量 */
+	readyPartCount: number;
+	/** 总分 P 数量 */
+	totalPartCount: number;
+	/** 已就绪的分辨率档位列表 */
+	readyTiers: VideoTierName[];
+	/** 各分 P 状态摘要 */
+	partStatuses: SelfVideoPartStatusDto[];
+	/** 稿件已发布时仍处于待审核状态的新增分 P 数量 */
+	pendingPartCount: number;
+};
+
+/**
+ * 获取当前登录创作者全部稿件状态的请求响应
+ */
+export type GetSelfVideosResponseDto = {
+	/** 是否请求成功 */
+	success: boolean;
+	/** 附加的文本消息 */
+	message?: string;
+	/** 稿件总数 */
+	videosCount: number;
+	/** 创作者的全部稿件列表 */
+	videos: SelfVideoItemDto[];
+};
+
+/**
+ * 申请视频或封面素材上传凭证的请求响应
+ */
+export type VideoAssetUploadResponseDto = {
+	/** 是否成功获取上传方式 */
+	success: boolean;
+	/** 当前账号使用的上传服务 */
+	provider?: "cos" | "cloudflare";
+	/** 失败原因 */
+	message?: string;
+	/** 投稿或续期时使用的素材标识 */
+	assetId?: string;
+	/** 续传时发现源文件已完成上传 */
+	uploaded?: boolean;
+	/** 已确认的 COS 对象版本 ID */
+	versionId?: string;
+	/** COS 地域 */
+	region?: string;
+	/** COS 桶名 */
+	bucket?: string;
+	/** 允许写入的唯一对象 */
+	key?: string;
+	/** 封面的公开 JPEG 地址 */
+	image?: string;
+	/** COS SDK 临时凭证，有效时间以秒为单位 */
+	authorization?: {
+		TmpSecretId: string;
+		TmpSecretKey: string;
+		SecurityToken: string;
+		StartTime: number;
+		ExpiredTime: number;
+	};
+};
+
+/**
+ * 确认 COS 素材上传完成的请求参数
+ */
+export type CompleteVideoAssetRequestDto = {
+	/** COS 对象版本 ID */
+	versionId: string;
+};
+
+/**
+ * 确认 COS 素材上传完成的响应
+ */
+export type CompleteVideoAssetResponseDto = {
+	/** 请求是否成功 */
+	success: boolean;
+	/** 附加的文本消息 */
+	message: string;
+	/** 素材版本是否已经生成转码任务 */
+	queued?: boolean;
+	/** 转码任务标识 */
+	attempt?: string;
 };
 
 /**
@@ -346,7 +507,18 @@ export type DeleteVideoResponseDto = {
 /**
  * 等待被审核的视频列表
  */
-export type PendingReviewVideoResponseDto = {} & ThumbVideoResponseDto;
+export type PendingReviewVideoResponseDto = Omit<ThumbVideoResponseDto, "videos"> & {
+	/** 含分 P 预览链接的待审核视频 */
+	videos: (ThumbVideoResponseDto["videos"][number] & {
+		/** 待审核分 P 预览链接 */
+		videoPart: (VideoPartDto & {
+			/** 该分 P 是否待审核？ */
+			pendingReview?: boolean;
+		})[];
+		/** 视频本身是否待审核？ false 表示仅有新增分 P 待审核 */
+		pendingReview: boolean;
+	})[];
+};
 
 /**
  * 通过一个待审核视频的请求载荷

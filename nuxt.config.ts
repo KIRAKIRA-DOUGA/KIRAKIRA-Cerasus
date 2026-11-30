@@ -185,6 +185,14 @@ export default defineNuxtConfig({
 					"kirafile.com": "localhost",
 				},
 			},
+			"/api/indev/": {
+				target: "https://kiratest-rosales.yatori.cc",
+				changeOrigin: true,
+				cookieDomainRewrite: {
+					"kiratest-rosales.yatori.cc": "localhost",
+					"yatori.cc": "localhost",
+				},
+			},
 		},
 	},
 

@@ -8,6 +8,8 @@
 	const props = defineProps<{
 		/** 是否呈活跃状态？ */
 		active: boolean;
+		/** 是否禁用？ */
+		disabled?: boolean;
 	}>();
 </script>
 
@@ -18,8 +20,10 @@
 		:class="{ active }"
 		role="menuitemradio"
 		:aria-checked="active"
+		:disabled="disabled ? '' : undefined"
+		:aria-disabled="disabled"
 	>
-		<span><slot></slot></span>
+		<span><slot /></span>
 	</Comp>
 </template>
 
@@ -76,6 +80,11 @@
 			&:active:hover::before {
 				height: 10px;
 			}
+		}
+
+		&[disabled] {
+			color: c(gray-40);
+			pointer-events: none;
 		}
 	}
 

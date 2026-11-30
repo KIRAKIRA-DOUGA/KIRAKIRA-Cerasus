@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 	import { type JSONContent } from "@tiptap/vue-3";
-	import type { TusFileUploader } from "../composables/api/Video/VideoController";
+	import { completeUploadTarget, getUploadTarget, startCosUpload } from "../composables/api/Video/CosUpload";
 
 	const { t } = useI18n();
 
@@ -21,6 +21,10 @@
 		}
 	>();
 
+	const emits = defineEmits<{
+		submitted: [videoId: number];
+	}>();
+
 	const copyright = ref<Copyright>("original"); // 视频版权
 	const title = ref(""); // 视频标题
 	const category = ref(""); // 视频分类
@@ -30,15 +34,60 @@
 	const ensureOriginal = ref(false); // 声明为原创
 	const thumbnailBlob = ref<string>(); // 封面图 Blob
 	const thumbnailUrl = ref<string>(BASE_THUMBNAIL_URL); // 封面图 Blob 或 URL
+	const coverPreviewUrl = ref<string>(); // COS 封面在云函数处理完成前不可访问，先用本地裁剪结果预览
 	const currentLanguage = computed(getCurrentLocale); // 当前用户的语言
 	const tags = reactive<Map<VideoTag["tagId"], VideoTag>>(new Map()); // 视频标签
 	const displayTags = computed<DisplayVideoTag[]>(() => [...tags.values()].map(tagName => getDisplayVideoTagWithCurrentLanguage(currentLanguage.value, tagName))); // 用于显示的 TAG，相较于上方的 tags 数据结构更简单。
 	const description = ref<string>(""); // 视频简介
 	const descriptionEditor = ref<InstanceType<typeof TextEditorRtf>>();
 
-	const uploadProgress = ref(0); // 视频上传进度
-	const cloudflareVideoId = ref<string>(""); // Cloudflare 视频 ID
+	/** 分 P 上传状态。 */
+	type UploadPartState = "queued" | "uploading" | "paused" | "done" | "failed";
+
+	/** 分 P 上传项目。 */
+	interface UploadPart {
+		/** 分 P 的唯一键，用于列表渲染与拖拽排序。 */
+		key: string;
+		/** 视频文件，编辑模式中既有分 P 没有文件。 */
+		file?: File;
+		/** 分 P 标题，默认为文件名。 */
+		title: string;
+		/** 上传状态。 */
+		state: UploadPartState;
+		/** 上传进度百分比。 */
+		progress: number;
+		/** 可暂停和恢复的上传任务。 */
+		uploader?: { abort(): void; resume(): void };
+		/** 上传完成后的投稿数据，COS 为素材 ID，Cloudflare 为播放链接。 */
+		result?: { assetId: string } | { link: string };
+		/** 是否通过腾讯云 COS 上传？ */
+		cos?: boolean;
+		/** 是否已被移除？移除后迟到的上传结果将被忽略。 */
+		removed?: boolean;
+		/** 首次上传是否仍在准备或进行？用于避免暂停恢复竞态造成的重复上传。 */
+		preparing?: boolean;
+		/** 是否为编辑模式中从稿件加载的既有分 P？ */
+		existing?: boolean;
+		/** 该分 P 是否待审核？ */
+		pendingReview?: boolean;
+	}
+
+	const parts = ref<UploadPart[]>([]); // 分 P 上传列表，按当前顺序上传与提交
+	let initialPartsSnapshot: { key: string; pendingReview?: boolean }[] = []; // 编辑模式中加载的既有分 P 快照
+	let nextPartKey = 0;
+	const uploadComplete = computed(() => parts.value.length > 0 && parts.value.every(part => part.state === "done"));
+	const cosVideo = computed(() => parts.value.some(part => part.cos));
+	const partsDragover = ref(false); // 是否有文件正拖入分 P 列表
+	const draggingPartKey = ref<string>(); // 正在拖拽排序的分 P 键
+	const dragOffsetY = ref(0); // 拖拽中的分 P 纵向位移
+	let dragStartClientY = 0;
+	let dragStartIndex = 0;
+	let dragRowStride = 0;
+	let dragBaseTop = 0;
+	let dragPointerOffsetY = 0;
+	let disposed = false;
 	const isCommitButtonLoading = ref<boolean>(false); // 投稿按钮是否在 loading 状态
+	const submittedVideoId = ref<number>(); // 投稿成功后的 KVID，防止重复投稿
 	const isCoverCropperOpen = ref<boolean>(false); // 封面图裁剪器是否开启状态
 	const isUploadingCover = ref<boolean>(false); // 是否正在上传封面图
 	const isNetworkImage = computed(() => thumbnailUrl.value !== BASE_THUMBNAIL_URL); // 封面图是静态资源图片还是网图，即用户是否已经完成封面图上传
@@ -57,12 +106,11 @@
 	const hoveredTagContent = ref<[number, string]>(); // 鼠标 hover 的 TAG
 	const hideExceptMe = ref(false);
 	const hideTimeoutId = ref<Timeout>();
-	let uploader: TusFileUploader;
-	const isUploadingVideo = ref(false);
-
 	// Element refs
 	const flyoutTag = ref<FlyoutModel>();
 	const thumbnailInput = ref<HTMLInputElement>();
+	const partFileInput = ref<HTMLInputElement>();
+	const partsListElement = ref<HTMLElement>();
 	const cropper = ref<InstanceType<typeof ImageCropper>>(); // 图片裁剪器对象
 
 	/**
@@ -114,77 +162,345 @@
 	}
 
 	/**
-	 * 上传封面图
+	 * 替换本地封面预览，并释放上一张预览占用的内存。
+	 * @param blob - 裁剪后的封面图，不传时只清除预览。
+	 */
+	function setCoverPreview(blob?: Blob) {
+		if (coverPreviewUrl.value) URL.revokeObjectURL(coverPreviewUrl.value);
+		coverPreviewUrl.value = blob ? URL.createObjectURL(blob) : undefined;
+	}
+
+	/**
+	 * 上传封面图。
 	 */
 	async function handleSubmitCoverImage() {
 		isUploadingCover.value = true;
-		if (!cropper.value) {
-			useToast(t("toast.cover_upload_failed"), "error");
-			isUploadingCover.value = false;
-			return;
-		}
-		const blobImageData = await cropper.value.getCropBlobData();
-		const coverUploadSignedUrlResult = await api.video.getVideoCoverUploadSignedUrl();
-		const filename = coverUploadSignedUrlResult?.result?.fileName;
-		const signedUrl = coverUploadSignedUrlResult?.result?.signedUrl;
-		if (coverUploadSignedUrlResult?.success && filename && signedUrl) {
-			const uploadVideoCoverResult = await api.video.uploadVideoCover(filename, blobImageData, signedUrl);
-			if (uploadVideoCoverResult) {
-				thumbnailUrl.value = filename;
-				isUploadingCover.value = false;
-				isCoverCropperOpen.value = false;
-				clearBlobUrl(); // 释放内存
+		try {
+			const blob = await cropper.value?.getCropBlobData();
+			if (!blob) throw new Error("Missing cropped image");
+			const target = await getUploadTarget("cover");
+			if (target.provider === "cos" && target.image && target.assetId) {
+				const upload = await startCosUpload(target, blob, () => undefined);
+				const result = await upload.process;
+				if (!result.VersionId) throw new Error("COS version ID missing");
+				await completeUploadTarget(target.assetId, result.VersionId);
+				setCoverPreview(blob);
+				thumbnailUrl.value = target.image;
 			} else {
-				useToast(t("toast.cover_upload_failed"), "error");
-				isUploadingCover.value = false;
+				const { result } = await api.video.getVideoCoverUploadSignedUrl();
+				if (!result || !await api.video.uploadVideoCover(result.fileName, blob, result.signedUrl)) throw new Error("Cover upload failed");
+				setCoverPreview();
+				thumbnailUrl.value = result.fileName;
 			}
-		} else {
-			useToast(t("toast.cover_upload_failed"), "error");
-			isUploadingCover.value = false;
 			isCoverCropperOpen.value = false;
+			clearBlobUrl();
+		} catch (error) {
+			useToast(t("toast.cover_upload_failed"), "error");
+			console.error("ERROR", "Cover upload failed:", error);
+		} finally {
+			isUploadingCover.value = false;
 		}
 	}
 
 	/**
-	 * TUS 上传视频文件
-	 * @param files - 文件列表。
+	 * 将数组中的一个项目从原索引值移动到目标索引值。
+	 * @template T - 数组项目的类型。
+	 * @param array - 数组。
+	 * @param from - 原索引值。
+	 * @param to - 目标索引值。
+	 * @returns 移动后的同一个数组。
 	 */
-	function tusUpload(files: File[]) {
-		if (!files || files.length === 0) {
-			useToast(t("toast.upload_file_not_found"), "error");
-			return;
-		}
+	function arrayMoveItem<T>(array: T[], from: number, to: number): T[] {
+		if (from === to) return array;
+		const [item] = array.splice(from, 1);
+		array.splice(to, 0, item);
+		return array;
+	}
 
-		uploader = new api.video.TusFileUploader(files[0], uploadProgress, isUploadingVideo);
-		uploader.process?.then((videoId: string) => {
-			cloudflareVideoId.value = videoId;
-			useToast(t("toast.uploaded"), "success");
-		}).catch((error: unknown) => {
-			useToast(t("toast.upload_failed"), "error");
-			console.error("ERROR", "Upload Failed:", error);
+	/**
+	 * 将一个视频文件追加到分 P 列表末尾。
+	 * @param file - 视频文件。
+	 */
+	function addPart(file: File) {
+		parts.value.push({
+			key: `part-${nextPartKey++}`,
+			file,
+			title: file.name,
+			state: "queued",
+			progress: 0,
 		});
 	}
 
 	/**
-	 * 暂停 TUS 上传视频文件
+	 * 队列中没有正在上传的分 P 时，按列表顺序启动下一个排队中的分 P。
 	 */
-	function stopUploading() {
-		if (isUploadingVideo.value) uploader.abort();
+	function processQueue() {
+		if (disposed) return;
+		if (parts.value.some(part => part.state === "uploading")) return;
+		const next = parts.value.find(part => part.state === "queued");
+		if (next) void uploadPart(next);
 	}
 
 	/**
-	 * 继续 TUS 上传视频文件
+	 * 上传单个分 P，优先使用腾讯云 COS，回退到 Cloudflare TUS。
+	 * @param part - 分 P 上传项目。
 	 */
-	function continueUploading() {
-		if (!isUploadingVideo.value) uploader.resume();
+	async function uploadPart(part: UploadPart) {
+		if (part.removed || disposed || part.state !== "queued") return;
+		part.state = "uploading";
+		if (part.uploader) { // 暂停的上传仍持有原来的 Promise，恢复后由原本的流程继续收尾。
+			part.uploader.resume();
+			return;
+		}
+		if (part.preparing) return; // 首次上传仍在准备，避免暂停恢复竞态造成的重复上传。
+		part.preparing = true;
+		const uid = useSelfUserInfoStore().userInfo.uid;
+		const file = part.file;
+		if (!file) {
+			part.preparing = false;
+			part.state = "failed";
+			return;
+		}
+		const cacheKey = JSON.stringify(["video-upload", uid, file.name, file.size, file.lastModified]);
+		try {
+			const previous = localStorage.getItem(cacheKey) ?? undefined;
+			const target = await getUploadTarget("video", previous);
+			if (part.removed || disposed) return;
+			if (target.provider === "cos" && target.assetId) {
+				part.cos = true;
+				if (!target.uploaded) {
+					localStorage.setItem(cacheKey, target.assetId);
+					const upload = await startCosUpload(target, file, percent => { part.progress = percent; });
+					part.uploader = markRaw(upload); // 上传任务持有第三方 SDK 实例，避免被深层响应式代理。
+					if (part.removed || disposed) {
+						upload.abort();
+						return;
+					}
+					if (part.state !== "uploading") upload.abort(); // 准备期间用户已经暂停，任务创建后立即挂起，等待恢复。
+					const result = await upload.process;
+					if (part.removed || disposed) return;
+					if (!result.VersionId) throw new Error("COS version ID missing");
+					await completeUploadTarget(target.assetId, result.VersionId);
+				} else if (!target.versionId)
+					throw new Error("COS version ID missing");
+				else
+					await completeUploadTarget(target.assetId, target.versionId);
+				part.result = { assetId: target.assetId };
+			} else if (props.isEditing) {
+				// 编辑模式新增分 P 必须使用 COS，账号未灰度时直接失败，不回退 Cloudflare TUS。
+				part.uploader = undefined;
+				part.state = "failed";
+				useToast(t("toast.add_part_requires_cos"), "error");
+				return;
+			} else {
+				const legacyProgress = computed({
+					get: () => part.progress,
+					set: progress => { part.progress = progress; },
+				});
+				const legacy = new api.video.TusFileUploader(file, legacyProgress, ref(false));
+				part.uploader = markRaw(legacy); // 上传任务持有第三方 SDK 实例，避免被深层响应式代理。
+				if (part.removed || disposed) {
+					legacy.abort();
+					return;
+				}
+				if (part.state !== "uploading") legacy.abort(); // 准备期间用户已经暂停，任务创建后立即挂起，等待恢复。
+				const id = await legacy.process;
+				if (part.removed || disposed) return;
+				part.result = { link: getCloudflareMpdVideoUrl(id) };
+			}
+			localStorage.removeItem(cacheKey);
+			part.progress = 100;
+			if (part.removed || disposed) return;
+			part.state = "done";
+			part.uploader = undefined;
+			// 队列按顺序上传，最后一个完成的分 P 只会触发一次全员完成提示；之后追加的分 P 再次全部完成时会再次提示。
+			if (uploadComplete.value)
+				useToast(t(cosVideo.value ? "toast.uploaded_transcoding" : "toast.uploaded"), "success");
+		} catch (error) {
+			part.uploader = undefined; // 失败的分 P 不再持有可用的上传任务，重试时通过续传键重新开始。
+			if (!part.removed && !disposed) {
+				part.state = "failed";
+				useToast(t("toast.upload_failed"), "error");
+				console.error("ERROR", "Upload failed:", error);
+			}
+		} finally {
+			part.preparing = false;
+			processQueue();
+		}
+	}
+
+	/**
+	 * 获取分 P 上传状态的文字说明，上传中与暂停时显示进度百分比。
+	 * @param part - 分 P 上传项目。
+	 * @returns 状态文字。
+	 */
+	function getPartStatusText(part: UploadPart) {
+		const percent = `${Math.floor(part.progress)}%`;
+		switch (part.state) {
+			case "uploading":
+			case "paused": return percent;
+			case "queued": return t("upload_part_status.queued");
+			case "failed": return t("upload_part_status.failed");
+			case "done": return t("upload_part_status.done");
+			default: return "";
+		}
+	}
+
+	/**
+	 * 暂停分 P 上传。上传中的分 P 挂起任务并让出队列，排队中的分 P 仅标记为暂停。
+	 * @param part - 分 P 上传项目。
+	 */
+	function pausePart(part: UploadPart) {
+		if (part.state === "uploading") {
+			part.uploader?.abort();
+			part.state = "paused";
+			processQueue();
+		} else if (part.state === "queued")
+			part.state = "paused";
+	}
+
+	/**
+	 * 恢复或重试分 P 上传，重新排队后由队列继续。
+	 * @param part - 分 P 上传项目。
+	 */
+	function resumePart(part: UploadPart) {
+		if (part.state !== "paused" && part.state !== "failed") return;
+		part.state = "queued";
+		processQueue();
+	}
+
+	/**
+	 * 移除分 P，中止其上传任务并忽略迟到的上传结果。
+	 * @param part - 分 P 上传项目。
+	 */
+	function removePart(part: UploadPart) {
+		part.removed = true;
+		part.uploader?.abort();
+		arrayRemoveItem(parts.value, part);
+		processQueue();
+	}
+
+	/**
+	 * 获取合法的视频文件列表。
+	 * @param fileList - 原生文件列表。
+	 * @returns 合法的视频文件列表。
+	 */
+	function getValidVideoFiles(fileList?: FileList | null) {
+		if (!fileList || fileList.length === 0) return [];
+		const files: File[] = [];
+		for (const file of fileList)
+			if (file.type.startsWith("video") || file.name.endsWith(".mkv"))
+				files.push(file);
+		return files;
+	}
+
+	/**
+	 * 追加视频文件到分 P 列表并开始排队上传。
+	 * @param fileList - 原生文件列表。
+	 */
+	function addPartFiles(fileList?: FileList | null) {
+		if (!fileList || fileList.length === 0) return;
+		const files = getValidVideoFiles(fileList);
+		if (files.length === 0) {
+			useToast(t("toast.unsupported_file"), "error");
+			return;
+		}
+		for (const file of files) addPart(file);
+		processQueue();
+	}
+
+	/**
+	 * 选择分 P 视频文件事件。
+	 * @param e - 普通事件。
+	 */
+	function onChangePartFiles(e: Event) {
+		const input = e.target as HTMLInputElement;
+		addPartFiles(input.files);
+		input.value = ""; // 读取完用户上传的文件后，需要清空 input，以免用户在下次上传同一个文件时无法触发 change 事件。
+	}
+
+	/**
+	 * 拖放视频文件到分 P 列表事件。
+	 * @param e - 拖放事件。
+	 */
+	function onDropPartFiles(e: DragEvent) {
+		partsDragover.value = false;
+		addPartFiles(e.dataTransfer?.files);
+	}
+
+	/**
+	 * 开始拖拽分 P 排序。
+	 * @param e - 指针事件。
+	 * @param part - 分 P 上传项目。
+	 * @param index - 当前索引值。
+	 */
+	function onPartDragStart(e: PointerEvent, part: UploadPart, index: number) {
+		if (draggingPartKey.value || e.pointerType === "mouse" && e.button !== 0) return;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		const rows = partsListElement.value?.querySelectorAll<HTMLElement>(".part-row");
+		if (!rows?.length) return;
+		draggingPartKey.value = part.key;
+		dragStartClientY = e.clientY;
+		dragStartIndex = index;
+		dragOffsetY.value = 0;
+		const rowHeight = rows[0].offsetHeight;
+		dragRowStride = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : rowHeight;
+		dragBaseTop = rows[0].offsetTop;
+		// 把指针位置换算到 offsetTop 坐标系：拖拽起始时行中心的 offset 坐标减去它与指针的纵向距离。
+		const rowCenterOffsetY = dragBaseTop + index * dragRowStride + rowHeight / 2;
+		const rowRect = rows[index].getBoundingClientRect();
+		dragPointerOffsetY = rowCenterOffsetY - (rowRect.top + rowRect.height / 2 - e.clientY);
+	}
+
+	/**
+	 * 拖拽分 P 排序中，按其他行的中线计算目标位置并实时重排。
+	 * @param e - 指针事件。
+	 * @param part - 分 P 上传项目。
+	 */
+	function onPartDragMove(e: PointerEvent, part: UploadPart) {
+		if (draggingPartKey.value !== part.key) return;
+		const delta = e.clientY - dragStartClientY;
+		const index = parts.value.indexOf(part);
+		// 各行高度一致，分 P 中心越过相邻行的中线时交换位置，位移量按索引差补偿使行始终跟随指针。
+		const pointerOffsetY = dragPointerOffsetY + delta - dragBaseTop;
+		const target = clamp(Math.floor(pointerOffsetY / dragRowStride), 0, parts.value.length - 1);
+		if (target !== index) arrayMoveItem(parts.value, index, target);
+		dragOffsetY.value = delta + (dragStartIndex - target) * dragRowStride;
+	}
+
+	/**
+	 * 结束拖拽分 P 排序。
+	 * @param e - 指针事件。
+	 * @param part - 分 P 上传项目。
+	 */
+	function onPartDragEnd(e: PointerEvent, part: UploadPart) {
+		if (draggingPartKey.value !== part.key) return;
+		if (e.currentTarget instanceof HTMLElement) e.currentTarget.releasePointerCapture(e.pointerId);
+		draggingPartKey.value = undefined;
+	}
+
+	/**
+	 * 拖拽手柄的键盘排序，Alt 加方向键移动分 P。
+	 * @param e - 键盘事件。
+	 * @param index - 当前索引值。
+	 */
+	function onPartHandleKeydown(e: KeyboardEvent, index: number) {
+		if (!e.altKey) return;
+		if (e.key === "ArrowUp" && index > 0) {
+			arrayMoveItem(parts.value, index, index - 1);
+			e.preventDefault();
+		} else if (e.key === "ArrowDown" && index < parts.value.length - 1) {
+			arrayMoveItem(parts.value, index, index + 1);
+			e.preventDefault();
+		}
 	}
 
 	/**
 	 * 提交视频（确认投稿）
 	 */
 	async function commitVideo() {
-		if (isCommitButtonLoading.value) return;
-		if (!cloudflareVideoId.value) {
+		if (isCommitButtonLoading.value || submittedVideoId.value !== undefined) return;
+		if (!uploadComplete.value) {
 			useToast(t("toast.upload_not_completed"), "error");
 			return;
 		}
@@ -206,21 +522,19 @@
 			return;
 		}
 
-		if (!("files" in props) || !props.files || props.files.length === 0) {
+		if (parts.value.length === 0) {
 			useToast(t("toast.upload_file_not_found"), "error");
 			return;
 		}
 
 		const uploadVideoRequest: UploadVideoRequestDto = {
-			videoPart: [
-				{
-					id: 0,
-					videoPartTitle: props.files[0].name,
-					link: getCloudflareMpdVideoUrl(cloudflareVideoId.value),
-				},
-			],
+			videoPart: parts.value.map((part, index) => ({
+				id: index,
+				videoPartTitle: part.title.trim() || part.file?.name || "",
+				...part.result,
+			} as UploadVideoRequestDto["videoPart"][number])),
 			title: title.value,
-			image: isNetworkImage.value ? thumbnailUrl.value : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
+			image: isNetworkImage.value ? thumbnailUrl.value : cosVideo.value ? "default" : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
 			uploaderId: uid,
 			duration: 300, // TODO: 视频时长
 			description: description.value,
@@ -233,22 +547,31 @@
 			videoTagList: tags ? [...tags.values()] : [],
 		};
 		isCommitButtonLoading.value = true;
+		// 请求异常不代表投稿未落库：网络超时或网关错误可能发生在服务端写入成功之后；COS 素材由后端幂等绑定，允许用户重试并取得同一个 KVID。
 		try {
 			const commitVideoResult = await api.video.commitVideo(uploadVideoRequest);
 			const videoId = commitVideoResult?.videoId;
 			if (!commitVideoResult?.success || !videoId) {
 				useToast(t("toast.upload_failed"), "error");
+				console.error("ERROR", "Video submission failed:", commitVideoResult);
 				return;
 			}
-			console.info("INFO", `视频投稿成功, KVID: ${videoId}`);
-			await delay(1000);
-			showConfetti(); // 显示五彩纸屑。
-			await navigate(`/video/kv${videoId}`);
+			submittedVideoId.value = videoId;
+			try {
+				console.info("INFO", `视频投稿成功, KVID: ${videoId}`);
+				showConfetti(); // 显示五彩纸屑。
+				useToast(t("toast.submitted_pending_review"), "success");
+				emits("submitted", videoId);
+			} catch (error) {
+				console.error("ERROR", "Video post-submit notification failed:", error);
+			} finally {
+				isCommitButtonLoading.value = false;
+			}
 		} catch (error) {
 			useToast(t("toast.upload_failed"), "error");
 			console.error("ERROR", "Video submission failed:", error);
 		} finally {
-			isCommitButtonLoading.value = false;
+			if (submittedVideoId.value === undefined) isCommitButtonLoading.value = false;
 		}
 	}
 
@@ -259,6 +582,10 @@
 		if (isCommitButtonLoading.value) return;
 		if (!("kvid" in props) || !props.kvid) {
 			useToast(t("toast.edit_failed"), "error");
+			return;
+		}
+		if (!uploadComplete.value) {
+			useToast(t("toast.upload_not_completed"), "error");
 			return;
 		}
 		if (!title.value) {
@@ -274,8 +601,18 @@
 			return;
 		}
 
+		// 移除已过审的既有分 P 会立即影响公开稿件，保存前需要用户确认。
+		const removedPublishedParts = initialPartsSnapshot.some(snapshot =>
+			snapshot.pendingReview !== true && !parts.value.some(part => part.key === snapshot.key),
+		);
+		if (removedPublishedParts && !confirm(t("confirm.remove_published_parts"))) return;
+
 		const editVideoRequest: EditVideoRequestDto = {
 			videoId: props.kvid,
+			videoPart: parts.value.map(part => ({
+				videoPartTitle: part.title.trim() || part.file?.name || "",
+				...part.result,
+			})),
 			title: title.value,
 			image: isNetworkImage.value ? thumbnailUrl.value : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
 			description: description.value,
@@ -296,8 +633,10 @@
 				return;
 			}
 			console.info("INFO", `视频更新成功, KVID: ${videoId}`);
+			// 新增分 P 需要再次审核才会公开，其余修改立即生效。
+			if (parts.value.some(part => !part.existing)) useToast(t("toast.parts_pending_review"), "success");
 			await delay(1000);
-			await navigate(`/video/kv${videoId}`);
+			await navigate("/contents-management/upload");
 		} catch (error) {
 			useToast(t("toast.edit_failed"), "error");
 			console.error("ERROR", "Video edit failed:", error);
@@ -395,6 +734,19 @@
 					for (const tag of videoInfo.video.videoTagList)
 						tags.set(tag.tagId, tag);
 					description.value = videoInfo.video.description || "";
+					if (Array.isArray(videoInfo.video.videoPart)) {
+						parts.value = videoInfo.video.videoPart.map(part => ({
+							key: `part-${nextPartKey++}`,
+							title: part.videoPartTitle,
+							state: "done" as const,
+							progress: 100,
+							result: part.assetId ? { assetId: part.assetId } : { link: part.link },
+							existing: true,
+							pendingReview: part.pendingReview,
+						}));
+						// 记录加载时的既有分 P，保存时据此判断是否有已过审分 P 被移除。
+						initialPartsSnapshot = parts.value.map(part => ({ key: part.key, pendingReview: part.pendingReview }));
+					}
 				}
 			}
 		} catch (error) {
@@ -416,17 +768,22 @@
 	watch(copyright, copyright => clearCopyrightData(copyright));
 
 	/**
-	 * 组件加载后等待三秒开始上传视频文件
+	 * 组件加载后把初始文件复制进分 P 列表并开始排队上传。
 	 */
-	onMounted(() => setTimeout(() => {
-		if ("files" in props && !props.isEditing) {
-			if (!props.files || props.files.length === 0) {
-				useToast(t("toast.upload_file_not_found"), "error");
-				return;
-			}
-			tusUpload(props.files);
+	onMounted(() => {
+		if ("files" in props && !props.isEditing && props.files) {
+			for (const file of props.files) addPart(file);
+			processQueue();
 		}
-	}, 3000));
+	});
+	onBeforeUnmount(() => {
+		disposed = true;
+		for (const part of parts.value) {
+			part.removed = true;
+			part.uploader?.abort();
+		}
+		setCoverPreview();
+	});
 
 	const [onContentEnter, onContentLeave] = simpleAnimateSize("height", 500, eases.easeInOutSmooth);
 </script>
@@ -458,8 +815,15 @@
 			<div class="toolbox-card left">
 				<div v-ripple class="cover" @click="thumbnailInput?.click()">
 					<div class="mask">{{ $t("select_cover") }}</div>
+					<img
+						v-if="coverPreviewUrl"
+						:src="coverPreviewUrl"
+						:width="350"
+						alt="thumbnail"
+						:draggable="false"
+					/>
 					<NuxtImg
-						v-if="thumbnailUrl"
+						v-else
 						:provider
 						:src="thumbnailUrl"
 						:width="350"
@@ -498,11 +862,81 @@
 			</div>
 
 			<div class="center">
-				<div v-if="!props.isEditing" class="progress-card toolbox-card">
+				<div
+					class="parts-card toolbox-card"
+					:class="{ dragover: partsDragover }"
+					@dragover.stop.prevent="partsDragover = true"
+					@dragenter.stop.prevent="partsDragover = true"
+					@dragleave.stop.prevent="partsDragover = false"
+					@dragend.stop.prevent="partsDragover = false"
+					@drop.stop.prevent="onDropPartFiles"
+				>
 					<!-- 在这里上传和管理分 P -->
-					<ProgressBar class="progress" :value="uploadProgress" />
-					<SoftButton icon="pause" v-if="isUploadingVideo" :disabled="!!cloudflareVideoId" @click="stopUploading" />
-					<SoftButton icon="play" v-else :disabled="!!cloudflareVideoId" @click="continueUploading" />
+					<div ref="partsListElement" class="part-list">
+						<TransitionGroup name="part-rows">
+							<div
+								v-for="(part, index) in parts"
+								:key="part.key"
+								class="part-row"
+								:class="{ dragging: part.key === draggingPartKey }"
+								:style="part.key === draggingPartKey ? { translate: `0 ${dragOffsetY}px` } : undefined"
+							>
+								<button
+									type="button"
+									class="part-handle"
+									:aria-label="$t('drag_to_reorder')"
+									@pointerdown="(e: PointerEvent) => onPartDragStart(e, part, index)"
+									@pointermove="(e: PointerEvent) => onPartDragMove(e, part)"
+									@pointerup="(e: PointerEvent) => onPartDragEnd(e, part)"
+									@pointercancel="(e: PointerEvent) => onPartDragEnd(e, part)"
+									@keydown="(e: KeyboardEvent) => onPartHandleKeydown(e, index)"
+								>
+									<Icon name="draft" class="part-file-icon" />
+									<span class="part-number">{{ index + 1 }}</span>
+								</button>
+								<div class="part-main">
+									<div class="part-title">
+										<TextBox v-model="part.title" hideClearAll />
+										<span v-if="part.pendingReview" class="part-pending-badge force-color yellow">{{ $t("video_status.under_review") }}</span>
+									</div>
+									<div class="part-progress-row">
+										<ProgressBar class="part-progress" :value="part.progress" />
+										<span class="part-status" :class="part.state" role="status">
+											<Icon v-if="part.state === 'done'" name="check" />
+											<span>{{ getPartStatusText(part) }}</span>
+										</span>
+									</div>
+								</div>
+								<div class="part-actions">
+									<SoftButton
+										v-if="part.state === 'uploading' || part.state === 'queued'"
+										v-tooltip:bottom="$t('pause')"
+										icon="pause"
+										@click="pausePart(part)"
+									/>
+									<SoftButton
+										v-else-if="part.state === 'paused' || part.state === 'failed'"
+										v-tooltip:bottom="$t('play')"
+										icon="play"
+										@click="resumePart(part)"
+									/>
+									<SoftButton v-tooltip:bottom="$t('remove')" icon="close" @click="removePart(part)" />
+								</div>
+							</div>
+						</TransitionGroup>
+					</div>
+					<input
+						ref="partFileInput"
+						hidden
+						type="file"
+						multiple
+						accept="video/*,.mkv"
+						@change="onChangePartFiles"
+					/>
+					<div v-ripple class="add-part" @click="partFileInput?.click()">
+						<Icon name="upload" class="upload-icon" />
+						<p>{{ $t("file_picker.choose") }}</p>
+					</div>
 				</div>
 
 				<div class="toolbox-card">
@@ -575,8 +1009,8 @@
 					<div class="submit">
 						<Button
 							icon="send"
-							:disabled="(!props.isEditing && !cloudflareVideoId) || isCommitButtonLoading"
-							:loading="(!props.isEditing && !cloudflareVideoId) || isCommitButtonLoading"
+							:disabled="!uploadComplete || isCommitButtonLoading || (!props.isEditing && submittedVideoId !== undefined)"
+							:loading="!uploadComplete || isCommitButtonLoading || (!props.isEditing && submittedVideoId !== undefined)"
 							@click="() => {
 								if (props.isEditing)
 									editVideo();
@@ -629,15 +1063,160 @@
 		min-width: 0;
 		max-width: 100%;
 
-		.progress-card {
-			display: flex;
-			flex-direction: row;
-			gap: 0 !important;
-			align-items: center;
-			padding: 15px $center-card-padding !important;
+		.parts-card {
+			gap: 12px;
 
-			.progress {
+			&.dragover .add-part {
+				color: c(accent);
+				border-color: c(accent);
+			}
+		}
+
+		.part-list {
+			position: relative;
+			display: flex;
+			flex-direction: column;
+			gap: 12px;
+		}
+
+		.part-row {
+			display: flex;
+			gap: 12px;
+			align-items: center;
+
+			&.dragging {
+				@include card-shadow;
+				z-index: 2;
+				background-color: c(surface-color);
+				transition: none !important;
+
+				.part-handle {
+					cursor: grabbing;
+				}
+			}
+
+			&.part-rows-move {
+				transition: transform 250ms $ease-out-smooth;
+			}
+		}
+
+		.part-handle {
+			position: relative;
+			flex-shrink: 0;
+			width: 40px;
+			height: 48px;
+			color: c(accent);
+			cursor: grab;
+			user-select: none;
+			touch-action: none;
+
+			.part-file-icon {
+				font-size: 40px;
+			}
+
+			.part-number {
+				position: absolute;
+				inset: 0;
+				display: flex;
+				justify-content: center;
+				align-items: center;
+				margin-bottom: -2px;
+				font-size: 13px;
+				font-weight: bold;
+				pointer-events: none;
+			}
+		}
+
+		.part-main {
+			display: flex;
+			flex-direction: column;
+			flex-grow: 1;
+			gap: 6px;
+			min-width: 0;
+		}
+
+		.part-title {
+			display: flex;
+			gap: 8px;
+			align-items: center;
+
+			.text-box {
 				flex-grow: 1;
+			}
+		}
+
+		.part-pending-badge {
+			@include round-small;
+			flex-shrink: 0;
+			padding: 2px 8px;
+			color: c(accent);
+			font-size: 12px;
+			font-weight: 500;
+			white-space: nowrap;
+			background-color: c(accent-10);
+
+			html.dark & {
+				color: c(accent-80);
+			}
+		}
+
+		.part-progress-row {
+			display: flex;
+			gap: 8px;
+			align-items: center;
+
+			.part-progress {
+				flex-grow: 1;
+			}
+		}
+
+		.part-status {
+			display: inline-flex;
+			flex-shrink: 0;
+			gap: 2px;
+			justify-content: end;
+			align-items: center;
+			min-width: 4em;
+			color: c(icon-color);
+			font-size: 12px;
+			font-variant-numeric: tabular-nums;
+			white-space: nowrap;
+
+			.icon {
+				font-size: 16px;
+			}
+
+			&.done {
+				color: c(accent);
+			}
+
+			&.failed {
+				color: c(red);
+			}
+		}
+
+		.part-actions {
+			display: flex;
+			flex-shrink: 0;
+			justify-content: end;
+			align-items: center;
+			/* 固定为两个按钮的宽度，已上传完成的分 P 没有暂停按钮时也保持各行对齐。 */
+			width: calc(40px * 2);
+		}
+
+		.add-part {
+			@include flex-center;
+			@include round-large;
+			position: relative;
+			gap: 8px;
+			min-height: 48px;
+			overflow: clip;
+			color: c(icon-color);
+			border: 1px dashed c(icon-color);
+			cursor: pointer;
+
+			.upload-icon {
+				font-size: 20px;
 			}
 		}
 
