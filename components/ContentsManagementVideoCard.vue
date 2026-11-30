@@ -113,7 +113,7 @@
 			</div>
 		</DefineCountItem>
 		<div class="info">
-			<LocaleLink :to="`/video/kv${videoId}`" class="cover-wrapper">
+			<LocaleLink v-ripple :to="`/video/kv${videoId}`" class="cover-wrapper lite">
 				<NuxtImg
 					v-if="image"
 					:provider="environment.cloudflareImageProvider"
@@ -170,6 +170,12 @@
 </template>
 
 <style scoped lang="scss">
+	@mixin cover-hover {
+		scale: 115%;
+		filter: brightness(0.85);
+		transition-duration: 250ms;
+	}
+
 	:comp {
 		@include round-small;
 		@include chip-shadow;
@@ -191,10 +197,29 @@
 		display: flex;
 		flex-grow: 1;
 		min-width: 0;
+
+		/* 封面或标题 hover 时联动显示两者的 hover 效果。 */
+		&:has(.cover-wrapper:any-hover, a.title:any-hover) {
+			.cover-wrapper {
+				img.cover,
+				.cover :deep(img) {
+					@include cover-hover;
+				}
+
+				.placeholder {
+					background-color: c(text-color, 15%);
+				}
+			}
+
+			.text-wrapper .title {
+				color: c(accent);
+			}
+		}
 	}
 
 	.cover-wrapper {
 		@include round-large;
+		position: relative;
 		flex-shrink: 0;
 		width: 160px;
 		height: 90px;
@@ -225,9 +250,18 @@
 			}
 		}
 
+		img.cover,
+		.cover :deep(img) {
+			transition-duration: 1s;
+		}
+
 		.placeholder {
 			@include flex-center;
 			background-color: c(text-color, 10%);
+		}
+
+		:deep(.ripple-circle) {
+			z-index: 4;
 		}
 	}
 
