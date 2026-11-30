@@ -157,7 +157,7 @@
 			</div>
 		</div>
 		<div class="actions">
-			<SoftButton icon="edit" :href="`/contents-management/edit/video/kv${videoId}`" />
+			<SoftButton icon="edit" :href="`/contents-management/edit/video/kv${videoId}`" :active="false" />
 			<SoftButton icon="delete" @click="e => flyoutDeleteConfirm = [e, 'y']" />
 			<FlyoutConfirm v-model="flyoutDeleteConfirm" :title="$t('confirm.delete_video.title')" icon="delete">
 				{{ $t('confirm.delete_video.content', [title]) }}
