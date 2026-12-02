@@ -220,24 +220,6 @@ export type CreateOrEditFeedGroupInfoResponseDto = {
 };
 
 /**
- * 管理员通过动态分组信息更新审核的请求载荷
- */
-export type AdministratorApproveFeedGroupInfoChangeRequestDto = {
-	/** 动态分组的 UUID */
-	feedGroupUuid: string;
-};
-
-/**
- * 管理员通过动态分组信息更新审核的请求响应
- */
-export type AdministratorApproveFeedGroupInfoChangeResponseDto = {
-	/** 执行结果 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
-
-/**
  * 管理员删除动态分组的请求载荷
  */
 export type AdministratorDeleteFeedGroupRequestDto = {
