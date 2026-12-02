@@ -57,6 +57,8 @@
 		tooltip?: string;
 		/** 附在状态文案后的补充信息。 */
 		detail?: string;
+		/** 是否紧随该徽章展示各分辨率档位转码状态？ */
+		showTiers?: boolean;
 	};
 
 	const tierStates = computed<{ tier: VideoTierName; state: VideoTierState }[]>(() => {
@@ -77,22 +79,6 @@
 		const badges: VideoStatusMeta[] = [];
 		const partDetail = props.totalPartCount !== undefined && props.totalPartCount > 1 ? t("video_status.part_count", [props.readyPartCount ?? 0, props.totalPartCount]) : undefined;
 		switch (props.status) {
-			case "processing":
-				badges.push({
-					color: "blue",
-					label: t("video_status.processing"),
-					loading: true,
-					detail: partDetail,
-				});
-				break;
-			case "failed":
-				badges.push({
-					color: "red",
-					label: t("video_status.failed"),
-					icon: "error",
-					detail: partDetail,
-				});
-				break;
 			case "under_review":
 				badges.push({
 					color: "yellow",
@@ -111,17 +97,27 @@
 			default:
 				break;
 		}
-		if (isTierProcessing.value)
-			badges.push({
-				color: "blue",
-				label: t("video_status.processing"),
-				loading: true,
-			});
 		if (props.pendingPartCount !== undefined && props.pendingPartCount > 0)
 			badges.push({
 				color: "yellow",
 				label: t("video_status.parts_under_review", [props.pendingPartCount]),
 				icon: "gavel",
+			});
+		if (props.status === "failed")
+			badges.push({
+				color: "red",
+				label: t("video_status.failed"),
+				icon: "error",
+				detail: partDetail,
+				showTiers: true,
+			});
+		else if (props.status === "processing" || isTierProcessing.value)
+			badges.push({
+				color: "blue",
+				label: t("video_status.processing"),
+				loading: true,
+				detail: props.status === "processing" ? partDetail : undefined,
+				showTiers: true,
 			});
 		return badges;
 	});
@@ -187,31 +183,31 @@
 					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
 					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
 					<div v-if="statusBadges.length > 0" class="status-badges">
-						<span
-							v-for="badge in statusBadges"
-							:key="badge.label"
-							v-tooltip:bottom="badge.tooltip"
-							class="status-badge force-color"
-							:class="badge.color"
-							role="status"
-						>
-							<ProgressRing v-if="badge.loading" />
-							<Icon v-else :name="badge.icon!" />
-							<span>{{ badge.label }}</span>
-							<span v-if="badge.detail" class="detail">{{ badge.detail }}</span>
-						</span>
-						<template v-if="(status === 'processing' || status === 'failed' || isTierProcessing) && tierStates.length > 0">
+						<template v-for="badge in statusBadges" :key="badge.label">
 							<span
-								v-for="{ tier, state } in tierStates"
-								:key="tier"
-								class="tier-chip"
-								:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
+								v-tooltip:bottom="badge.tooltip"
+								class="status-badge force-color"
+								:class="badge.color"
+								role="status"
 							>
-								<Icon v-if="state === 'ready'" name="check" />
-								<ProgressRing v-else-if="state === 'processing'" />
-								<Icon v-else-if="state === 'failed'" name="error" />
-								<span>{{ tier.toUpperCase() }}</span>
+								<ProgressRing v-if="badge.loading" />
+								<Icon v-else :name="badge.icon!" />
+								<span>{{ badge.label }}</span>
+								<span v-if="badge.detail" class="detail">{{ badge.detail }}</span>
 							</span>
+							<template v-if="badge.showTiers && tierStates.length > 0">
+								<span
+									v-for="{ tier, state } in tierStates"
+									:key="tier"
+									class="tier-chip"
+									:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
+								>
+									<Icon v-if="state === 'ready'" name="check" />
+									<ProgressRing v-else-if="state === 'processing'" />
+									<Icon v-else-if="state === 'failed'" name="error" />
+									<span>{{ tier.toUpperCase() }}</span>
+								</span>
+							</template>
 						</template>
 					</div>
 				</div>
