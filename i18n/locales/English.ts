@@ -267,6 +267,12 @@ export default {
 			title: "Playlist",
 			add_to_playlist: "Add to Playlist",
 			remove_from_playlist: "Remove from Playlist",
+			filter_placeholder: "Filter by title",
+			thead: {
+				index: "No.",
+				title: "Title",
+				duration: "Duration",
+			},
 		},
 		playback_order: {
 			title: "Playback Order",

@@ -19,6 +19,8 @@
 		thumbnail?: string;
 		/** 正在转码中的画质高度列表。 */
 		transcodingHeights?: number[];
+		/** 分 P 列表。 */
+		parts?: VideoPartDto[];
 	}>();
 
 	const { t } = useI18n();
@@ -125,6 +127,8 @@
 	const dblClickCount = ref(0);
 	const dblClickTimeoutId = ref<Timeout>();
 	const refreshStatsIntervalId = ref<Timeout>();
+	/** 当前选中的分 P 序号（从 1 开始）。 */
+	const part = defineModel<number>("part", { default: 1 });
 	const willSendDanmaku = defineModel<DanmakuComment[]>("sendDanmaku");
 	const willInsertDanmaku = defineModel<DanmakuListItem[]>("insertDanmaku");
 	const initialDanmaku = ref<DanmakuComment[]>();
@@ -285,6 +289,51 @@
 	const player = shallowRef<shaka.Player>();
 	const playerVersion = ref("");
 
+	// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
+	let loadedSource = props.src;
+	let refreshing = false;
+
+	/**
+	 * 播放链接过期时，重新获取视频信息并换取新的签名清单，加载后恢复之前的播放位置。
+	 */
+	const refreshExpiredSource = async () => {
+		const signed = new URL(loadedSource, location.href).pathname.match(/^\/p\/(\d+)\.[a-f0-9]{64}\/([a-f0-9]{32}\/[a-f0-9]{32})\//);
+		if (!signed || Number(signed[1]) > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
+		refreshing = true;
+		const element = video.value;
+		const instance = player.value;
+		const position = element.currentTime;
+		const resume = !element.paused;
+		try {
+			const detail = await api.video.getVideoByKvid({ videoId: props.videoId });
+			const updated = detail.video?.videoPart.find(part => part.link.includes(`/${signed[2]}/manifest.mpd`));
+			if (!updated || instance !== player.value || updated.link === loadedSource) return;
+			loadedSource = updated.link;
+			await instance.load(updated.link, position);
+			if (resume) await element.play();
+		} catch (error) {
+			console.error("Playback link refresh failed:", error);
+		} finally {
+			refreshing = false;
+		}
+	};
+
+	// 切换分 P 时不重新挂载播放器，直接原地加载新的视频源。
+	watch(() => props.src, async src => {
+		if (!player.value || !video.value || !src || src === loadedSource) return;
+		loadedSource = src;
+		waiting.value = true;
+		const resume = playing.value || !video.value.paused;
+		currentTime.value = 0;
+		try {
+			await player.value.load(src);
+			if (resume) await video.value.play();
+		} catch (error) {
+			await refreshExpiredSource();
+			console.error("ERROR", "Failed to load the video:", error);
+		}
+	});
+
 	onMounted(async () => {
 		if (!video.value) return;
 		onCanPlay({ target: video.value });
@@ -345,30 +394,6 @@
 			/**
 			 * 监听错误事件。
 			 */
-			// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
-			let loadedSource = props.src;
-			let refreshing = false;
-			const refreshExpiredSource = async () => {
-				const signed = new URL(loadedSource, location.href).pathname.match(/^\/p\/(\d+)\.[a-f0-9]{64}\/([a-f0-9]{32}\/[a-f0-9]{32})\//);
-				if (!signed || Number(signed[1]) > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
-				refreshing = true;
-				const element = video.value;
-				const instance = player.value;
-				const position = element.currentTime;
-				const resume = !element.paused;
-				try {
-					const detail = await api.video.getVideoByKvid({ videoId: props.videoId });
-					const updated = detail.video?.videoPart.find(part => part.link.includes(`/${signed[2]}/manifest.mpd`));
-					if (!updated || instance !== player.value || updated.link === loadedSource) return;
-					loadedSource = updated.link;
-					await instance.load(updated.link, position);
-					if (resume) await element.play();
-				} catch (error) {
-					console.error("Playback link refresh failed:", error);
-				} finally {
-					refreshing = false;
-				}
-			};
 			eventManager.listen(video.value, "play", refreshExpiredSource);
 			eventManager.listen(player.value, "error", e => {
 				if (e.detail.code === shaka.util.Error.Code.BAD_HTTP_STATUS && e.detail.data[1] === 403)
@@ -935,11 +960,13 @@
 			<ClientOnly>
 				<LazyPlayerVideoPanel
 					v-model:insertDanmaku="willInsertDanmaku"
+					v-model:part="part"
 					:videoId
 					:currentTime
 					:playing
 					:thumbnail
 					:settings
+					:parts
 				>
 					<template #danmaku>
 						<slot name="danmaku" />

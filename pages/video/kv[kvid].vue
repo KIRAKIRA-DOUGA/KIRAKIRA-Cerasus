@@ -19,8 +19,6 @@
 
 	const route = useRoute();
 	const kvid = +route.params.kvid;
-	const videoSource = ref<string>();
-	const transcodingHeights = ref<number[]>([]);
 	const videoDetails = ref<VideoData>();
 	const isBlockedByUploader = ref(false);
 	const selectedTab = ref("info");
@@ -29,6 +27,28 @@
 	const thumbnail = computed(() => videoDetails.value?.image);
 	const currentLanguage = computed(getCurrentLocale); // 当前用户的语言
 	// const recommendations = ref<Videos200ResponseVideosInner[]>();
+
+	/** 按分 P ID 升序排序后的分 P 列表。 */
+	const videoParts = computed(() => videoDetails.value?.videoPart?.toSorted((a, b) => a.id - b.id) ?? []);
+
+	/** 当前选中的分 P 序号（从 1 开始），通过网址查询参数 `p` 指定，无效或越界时收敛到有效范围。 */
+	const currentPart = computed({
+		get: () => {
+			const count = videoParts.value.length;
+			const parsed = parseInt(String(route.query.p ?? ""), 10);
+			if (!Number.isFinite(parsed) || parsed < 1) return 1;
+			if (count > 0 && parsed > count) return count;
+			return parsed;
+		},
+		set: part => {
+			navigateTo({ query: { ...route.query, p: String(part) } }, { replace: true });
+		},
+	});
+
+	/** 当前选中分 P 的数据。 */
+	const videoPartData = computed(() => videoParts.value[currentPart.value - 1]);
+	const videoSource = computed(() => videoPartData.value?.link);
+	const transcodingHeights = computed(() => videoPartData.value?.pendingTiers?.map(tier => parseInt(tier, 10)) ?? []);
 
 	const playing = ref(false);
 	const currentTime = ref(NaN);
@@ -57,10 +77,8 @@
 
 			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
-			const videoPartData = videoData?.videoPart?.[0]; // TODO: 因为要做 分P 视频，所以这里获取到的视频是一个数组，这里暂时取了数组第 0 位。应改进为读取数组中的所有视频，并根据 id 排序渲染成 分P 列表
-			if (videoData?.title && videoPartData?.link) {
-				videoSource.value = videoPartData.link;
-				transcodingHeights.value = videoPartData.pendingTiers?.map(tier => parseInt(tier, 10)) ?? [];
+			const hasPlayablePart = videoData?.videoPart?.some(part => part.link);
+			if (videoData?.title && hasPlayablePart)
 				videoDetails.value = {
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
@@ -74,7 +92,7 @@
 					uploaderId: videoData.uploaderId,
 					description: videoData.description,
 				};
-			} else
+			else
 				handleError(t("toast.video_invalid_result"));
 		} else
 			handleError(t("toast.video_no_id"));
@@ -123,8 +141,10 @@
 				:videoId="videoDetails?.videoId ?? 0"
 				:src="videoSource"
 				:transcodingHeights
+				:parts="videoParts"
 				:title
 				:thumbnail
+				v-model:part="currentPart"
 				v-model:playing="playing"
 				v-model:currentTime="currentTime"
 				v-model:sendDanmaku="sendDanmaku"
