@@ -64,7 +64,7 @@ type FeedGroup = {
 	feedGroupCreatorUid: number;
 	/** 动态分组中成员的公开 UID - 非空 */
 	uidList: number[];
-	/** 动态分组的自定义封面 */
+	/** 动态分组的官方封面图片 ID */
 	customCover?: string;
 	/** 系统专用字段-最后编辑时间 - 非空 */
 	editDateTime: number;
@@ -80,8 +80,6 @@ export type CreateFeedGroupRequestDto = {
 	feedGroupName: string;
 	/** 创建动态分组时包含 UID 列表 */
 	withUidList?: number[];
-	/** 创建动态分组时包含自定义动态分组封面 */
-	withCustomCoverUrl?: string;
 };
 
 /**
@@ -90,6 +88,8 @@ export type CreateFeedGroupRequestDto = {
 export type CreateFeedGroupResponseDto = {
 	/** 执行结果 */
 	success: boolean;
+	/** 创建成功后的动态分组 UUID，可用于更新封面 */
+	feedGroupUuid?: string;
 	/** 一次添加了太多 UID */
 	tooManyUidInOnce: boolean;
 	/** 附加的文本消息 */
@@ -172,25 +172,39 @@ export type GetFeedGroupCoverUploadSignedUrlResponseDto = {
 	success: boolean;
 	/** 附加的文本消息 */
 	message?: string;
-	/** 请求到的视频封面图上传预签名 URL 数据 */
+	/** 动态分组封面图的上传信息 */
 	result?: {
 		/** 预签名 URL */
 		signedUrl: string;
-		/** 文件名 */
+		/** 官方封面图片 ID，上传完成后作为 coverImageId 提交 */
 		fileName: string;
 	};
 };
 
+/** 更新动态分组封面的请求载荷 */
+export type UpdateFeedGroupCoverRequestDto = {
+	/** 要更新封面的动态分组 UUID */
+	feedGroupUuid: string;
+	/** 官方上传接口返回的封面图片 ID（fileName）。传空字符串恢复默认封面 */
+	coverImageId: string;
+};
+
+/** 更新动态分组封面的请求响应 */
+export type UpdateFeedGroupCoverResponseDto = {
+	/** 执行结果 */
+	success: boolean;
+	/** 附加的文本消息 */
+	message?: string;
+};
+
 /**
- * 删除动态分组的请求载荷
+ * 更新已有动态分组信息的请求载荷
  */
 export type CreateOrEditFeedGroupInfoRequestDto = {
-	/** 要删除动态分组的 UUID */
+	/** 要更新的动态分组的 UUID */
 	feedGroupUuid: string;
 	/** 动态分组的名字 */
-	feedGroupName?: string;
-	/** 创建动态分组时包含自定义动态分组封面 */
-	feedGroupCustomCoverUrl?: string;
+	feedGroupName: string;
 };
 
 /***
