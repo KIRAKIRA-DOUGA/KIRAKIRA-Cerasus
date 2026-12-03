@@ -294,11 +294,29 @@
 	let refreshing = false;
 
 	/**
-	 * 播放链接过期时，重新获取视频信息并换取新的签名清单，加载后恢复之前的播放位置。
+	 * 解析带七牛清单网关签名的视频源链接。
+	 * @param source - 播放器当前加载的清单地址。
+	 * @returns 素材 ID 与过期时间戳，非网关签名清单返回 undefined。
 	 */
-	const refreshExpiredSource = async () => {
-		const signed = new URL(loadedSource, location.href).pathname.match(/^\/p\/(\d+)\.[a-f0-9]{64}\/([a-f0-9]{32}\/[a-f0-9]{32})\//);
-		if (!signed || Number(signed[1]) > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
+	const parseSignedManifestSource = (source: string): { assetId: string; expires: number } | undefined => {
+		try {
+			const url = new URL(source, location.href);
+			const match = url.pathname.match(/^\/video\/asset\/([a-f0-9]{32})\/manifest$/);
+			const expires = Number(url.searchParams.get("e"));
+			if (!match || !Number.isSafeInteger(expires) || expires <= 0) return undefined;
+			return { assetId: match[1], expires };
+		} catch {
+			return undefined;
+		}
+	};
+
+	/**
+	 * 播放链接过期或即将过期时，重新获取视频信息并换取新的签名清单，加载后恢复之前的播放位置。
+	 * @param force - 是否忽略本地过期时间窗口强制刷新？
+	 */
+	const refreshExpiredSource = async (force = false) => {
+		const signed = parseSignedManifestSource(loadedSource);
+		if (!signed || !force && signed.expires > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
 		refreshing = true;
 		const element = video.value;
 		const instance = player.value;
@@ -306,7 +324,7 @@
 		const resume = !element.paused;
 		try {
 			const detail = await api.video.getVideoByKvid({ videoId: props.videoId });
-			const updated = detail.video?.videoPart.find(part => part.link.includes(`/${signed[2]}/manifest.mpd`));
+			const updated = detail.video?.videoPart.find(item => parseSignedManifestSource(item.link)?.assetId === signed.assetId);
 			if (!updated || instance !== player.value || updated.link === loadedSource) return;
 			loadedSource = updated.link;
 			await instance.load(updated.link, position);
@@ -329,7 +347,7 @@
 			await player.value.load(src);
 			if (resume) await video.value.play();
 		} catch (error) {
-			await refreshExpiredSource();
+			await refreshExpiredSource(true);
 			console.error("ERROR", "Failed to load the video:", error);
 		}
 	});
@@ -394,10 +412,10 @@
 			/**
 			 * 监听错误事件。
 			 */
-			eventManager.listen(video.value, "play", refreshExpiredSource);
+			eventManager.listen(video.value, "play", () => void refreshExpiredSource(false));
 			eventManager.listen(player.value, "error", e => {
 				if (e.detail.code === shaka.util.Error.Code.BAD_HTTP_STATUS && e.detail.data[1] === 403)
-					void refreshExpiredSource();
+					void refreshExpiredSource(true);
 				else
 					console.error("Error Code:", e.detail.code, "Object:", e.detail);
 			});
@@ -414,7 +432,7 @@
 							break;
 						}
 			} catch (error) {
-				await refreshExpiredSource();
+				await refreshExpiredSource(true);
 				console.error("ERROR", "Failed to load the video:", error);
 			}
 		}

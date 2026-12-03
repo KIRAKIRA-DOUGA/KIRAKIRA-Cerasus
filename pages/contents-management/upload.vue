@@ -64,10 +64,10 @@
 	 * @param fileList - 文件列表。
 	 */
 	async function uploaded(fileList: File[]) {
-		// 旧入口保留管理员试用范围，腾讯云灰度按后端校验过的账号判断。
+		// 旧入口保留管理员试用范围，R2 上传灰度按后端校验过的账号判断。
 		if (!selfUserInfoStore.userInfo.roles?.includes("administrator"))
 			try {
-				if ((await getUploadTarget("provider")).provider !== "cos") {
+				if ((await getUploadTarget("provider")).provider !== "r2") {
 					useToast("测试阶段该功能仅限管理员使用。", "warning", 5000);
 					return;
 				}

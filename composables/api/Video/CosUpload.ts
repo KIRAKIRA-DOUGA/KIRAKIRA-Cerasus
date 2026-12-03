@@ -1,5 +1,5 @@
 import type COS from "cos-js-sdk-v5";
-import type { CompleteVideoAssetRequestDto, CompleteVideoAssetResponseDto, VideoAssetUploadResponseDto } from "./VideoControllerDto";
+import type { CompleteCosCoverAssetRequestDto, CompleteVideoAssetResponseDto, VideoAssetUploadResponseDto } from "./VideoControllerDto";
 
 /**
  * 申请视频、封面或账号上传服务凭证。
@@ -18,13 +18,13 @@ export async function getUploadTarget(kind: "cover" | "video" | "provider", asse
 }
 
 /**
- * 确认 COS 素材上传完成并触发后续处理。
- * @param assetId - 素材标识。
+ * 确认 COS 封面素材上传完成并触发后续处理。
+ * @param assetId - 封面素材标识。
  * @param versionId - COS 对象版本 ID。
  * @returns 上传完成确认结果。
  */
 export async function completeUploadTarget(assetId: string, versionId: string): Promise<CompleteVideoAssetResponseDto> {
-	const body: CompleteVideoAssetRequestDto = { versionId };
+	const body: CompleteCosCoverAssetRequestDto = { versionId };
 	const result = await $fetch<CompleteVideoAssetResponseDto>(`${environment.backendUri}video/asset/${assetId}/complete`, {
 		method: "POST",
 		credentials: "include",
@@ -35,9 +35,9 @@ export async function completeUploadTarget(assetId: string, versionId: string): 
 }
 
 /**
- * 对同一 COS 对象续签凭证，分块上传 ID 由 SDK 保存。
- * @param target - 后端分配的对象及临时凭证。
- * @param file - 待上传的视频或封面。
+ * 对同一 COS 封面对象续签凭证并执行分片上传，分块上传 ID 由 SDK 保存。
+ * @param target - 后端分配的 COS 封面对象及临时凭证。
+ * @param file - 待上传的封面图片。
  * @param onProgress - 上传进度的百分比回调。
  * @returns 可暂停和恢复的上传任务。
  */
@@ -48,7 +48,7 @@ export async function startCosUpload(target: VideoAssetUploadResponseDto, file: 
 }> {
 	const { default: CosClient } = await import("cos-js-sdk-v5");
 	const { bucket, region, key, assetId } = target;
-	if (!bucket || !region || !key || !assetId || !target.authorization) throw new Error("Missing COS upload target");
+	if (target.provider !== "cos" || !bucket || !region || !key || !assetId || !target.authorization) throw new Error("Missing COS upload target");
 	let authorization = target.authorization;
 	const client = new CosClient({
 		getAuthorization: (_options, callback) => {
@@ -56,7 +56,7 @@ export async function startCosUpload(target: VideoAssetUploadResponseDto, file: 
 				callback(authorization);
 				return;
 			}
-			getUploadTarget(target.image ? "cover" : "video", assetId).then(renewed => {
+			getUploadTarget("cover", assetId).then(renewed => {
 				if (!renewed.authorization) throw new Error("Upload authorization expired");
 				authorization = renewed.authorization;
 				callback(authorization);

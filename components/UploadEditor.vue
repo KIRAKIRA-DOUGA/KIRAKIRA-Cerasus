@@ -5,11 +5,11 @@
 <script setup lang="ts">
 	import { type JSONContent } from "@tiptap/vue-3";
 	import { completeUploadTarget, getUploadTarget, startCosUpload } from "../composables/api/Video/CosUpload";
+	import { type UploadState, VideoUploadError, completeR2VideoUpload, requestR2VideoUploadTarget, startR2VideoUpload } from "../composables/api/Video/R2Upload";
 
 	const { t } = useI18n();
 
 	const BASE_THUMBNAIL_URL = "static/images/thumbnail.png"; // FIXME: Nuxt Image 的 src 为 undefined 或 "" 时会出错，见 https://github.com/nuxt/image/issues/1299
-	const BASE_THUMBNAIL_ID = environment.cloudflareImageProvider === "cloudflare-prod" ? "f907a7bd-3247-4415-1f5e-a67a5d3ea100" : "ea693cd1-5e58-4e07-1391-49c133e30300";
 
 	const props = defineProps<
 		{
@@ -41,9 +41,6 @@
 	const description = ref<string>(""); // 视频简介
 	const descriptionEditor = ref<InstanceType<typeof TextEditorRtf>>();
 
-	/** 分 P 上传状态。 */
-	type UploadPartState = "queued" | "uploading" | "paused" | "done" | "failed";
-
 	/** 分 P 上传项目。 */
 	interface UploadPart {
 		/** 分 P 的唯一键，用于列表渲染与拖拽排序。 */
@@ -53,18 +50,36 @@
 		/** 分 P 标题，默认为文件名。 */
 		title: string;
 		/** 上传状态。 */
-		state: UploadPartState;
+		state: UploadState;
 		/** 上传进度百分比。 */
 		progress: number;
-		/** 可暂停和恢复的上传任务。 */
-		uploader?: { abort(): void; resume(): void };
-		/** 上传完成后的投稿数据，COS 为素材 ID，Cloudflare 为播放链接。 */
+		/** 后端分配的 R2 视频素材 ID。 */
+		assetId?: string;
+		/** 本次 R2 上传代次 ID。 */
+		uploadId?: string;
+		/** R2 原片对象键。 */
+		sourceKey?: string;
+		/** 原始视频文件名。 */
+		fileName?: string;
+		/** 原始视频字节大小。 */
+		fileSize?: number;
+		/** R2 分片上传的单片标准字节数。 */
+		partSize?: number;
+		/** R2 分片上传的总分片数。 */
+		partCount?: number;
+		/** 已上传完成的分片 ETag 映射（键为从 1 开始的分片编号）。 */
+		uploadedParts?: Record<number, string>;
+		/** 上次失败后是否允许复用原素材会话续传剩余分片？ */
+		canResume?: boolean;
+		/** 上传或确认失败时的错误提示文本。 */
+		errorMessage?: string;
+		/** 可中止的当前上传任务。 */
+		uploader?: { abort(): void };
+		/** 上传完成后的投稿数据，R2 为素材 ID，编辑历史分 P 可能保留播放链接。 */
 		result?: { assetId: string } | { link: string };
-		/** 是否通过腾讯云 COS 上传？ */
-		cos?: boolean;
 		/** 是否已被移除？移除后迟到的上传结果将被忽略。 */
 		removed?: boolean;
-		/** 首次上传是否仍在准备或进行？用于避免暂停恢复竞态造成的重复上传。 */
+		/** 首次上传是否仍在准备或进行？用于避免重复启动上传。 */
 		preparing?: boolean;
 		/** 是否为编辑模式中从稿件加载的既有分 P？ */
 		existing?: boolean;
@@ -75,8 +90,7 @@
 	const parts = ref<UploadPart[]>([]); // 分 P 上传列表，按当前顺序上传与提交
 	let initialPartsSnapshot: { key: string; pendingReview?: boolean }[] = []; // 编辑模式中加载的既有分 P 快照
 	let nextPartKey = 0;
-	const uploadComplete = computed(() => parts.value.length > 0 && parts.value.every(part => part.state === "done"));
-	const cosVideo = computed(() => parts.value.some(part => part.cos));
+	const uploadComplete = computed(() => parts.value.length > 0 && parts.value.every(part => part.state === "queued"));
 	const partsDragover = ref(false); // 是否有文件正拖入分 P 列表
 	const draggingPartKey = ref<string>(); // 正在拖拽排序的分 P 键
 	const dragOffsetY = ref(0); // 拖拽中的分 P 纵向位移
@@ -171,7 +185,7 @@
 	}
 
 	/**
-	 * 上传封面图。
+	 * 上传封面图（继续使用 COS STS 凭证与 versionId 校验）。
 	 */
 	async function handleSubmitCoverImage() {
 		isUploadingCover.value = true;
@@ -179,19 +193,14 @@
 			const blob = await cropper.value?.getCropBlobData();
 			if (!blob) throw new Error("Missing cropped image");
 			const target = await getUploadTarget("cover");
-			if (target.provider === "cos" && target.image && target.assetId) {
-				const upload = await startCosUpload(target, blob, () => undefined);
-				const result = await upload.process;
-				if (!result.VersionId) throw new Error("COS version ID missing");
-				await completeUploadTarget(target.assetId, result.VersionId);
-				setCoverPreview(blob);
-				thumbnailUrl.value = target.image;
-			} else {
-				const { result } = await api.video.getVideoCoverUploadSignedUrl();
-				if (!result || !await api.video.uploadVideoCover(result.fileName, blob, result.signedUrl)) throw new Error("Cover upload failed");
-				setCoverPreview();
-				thumbnailUrl.value = result.fileName;
-			}
+			if (target.provider !== "cos" || !target.image || !target.assetId)
+				throw new Error("Missing COS cover upload target");
+			const upload = await startCosUpload(target, blob, () => undefined);
+			const result = await upload.process;
+			if (!result.VersionId) throw new Error("COS version ID missing");
+			await completeUploadTarget(target.assetId, result.VersionId);
+			setCoverPreview(blob);
+			thumbnailUrl.value = target.image;
 			isCoverCropperOpen.value = false;
 			clearBlobUrl();
 		} catch (error) {
@@ -226,101 +235,182 @@
 			key: `part-${nextPartKey++}`,
 			file,
 			title: file.name,
-			state: "queued",
+			state: "idle",
 			progress: 0,
+			fileName: file.name,
+			fileSize: file.size,
 		});
 	}
 
 	/**
-	 * 队列中没有正在上传的分 P 时，按列表顺序启动下一个排队中的分 P。
+	 * 判断分 P 是否正处于进行中的上传阶段。
+	 * @param state - 分 P 当前上传状态。
+	 * @returns 是否正在请求地址、上传或确认结果？
+	 */
+	function isPartActive(state: UploadState): boolean {
+		return state === "requesting" || state === "uploading" || state === "confirming";
+	}
+
+	/**
+	 * 队列中没有正在上传的分 P 时，按列表顺序启动下一个等待中的分 P。
 	 */
 	function processQueue() {
 		if (disposed) return;
-		if (parts.value.some(part => part.state === "uploading")) return;
-		const next = parts.value.find(part => part.state === "queued");
+		if (parts.value.some(part => isPartActive(part.state))) return;
+		const next = parts.value.find(part => part.state === "idle");
 		if (next) void uploadPart(next);
 	}
 
 	/**
-	 * 上传单个分 P，优先使用腾讯云 COS，回退到 Cloudflare TUS。
+	 * 根据 R2 视频上传异常类型返回对应的用户提示文案。
+	 * @param error - 捕获到的异常对象。
+	 * @returns 本地化提示文案。
+	 */
+	function getUploadErrorMessage(error: unknown): string {
+		if (error instanceof VideoUploadError)
+			switch (error.code) {
+				case "url_expired": return t("toast.upload_url_expired");
+				case "missing_etag": return t("toast.upload_missing_etag");
+				case "verification_failed": return t("toast.upload_verification_failed");
+				case "network_error": return t("toast.upload_network_error");
+				case "auth_expired": return t("toast.upload_must_logged_in");
+				case "not_queued": return t("toast.upload_not_queued");
+				default: return t("toast.upload_failed");
+			}
+		return t("toast.upload_failed");
+	}
+
+	/**
+	 * 通过 R2 Multipart 分片上传单个分 P，并在完成后通知后端合并校验入队。
 	 * @param part - 分 P 上传项目。
 	 */
 	async function uploadPart(part: UploadPart) {
-		if (part.removed || disposed || part.state !== "queued") return;
-		part.state = "uploading";
-		if (part.uploader) { // 暂停的上传仍持有原来的 Promise，恢复后由原本的流程继续收尾。
-			part.uploader.resume();
-			return;
-		}
-		if (part.preparing) return; // 首次上传仍在准备，避免暂停恢复竞态造成的重复上传。
-		part.preparing = true;
-		const uid = useSelfUserInfoStore().userInfo.uid;
+		if (part.removed || disposed || part.state !== "idle" || part.preparing) return;
 		const file = part.file;
-		if (!file) {
-			part.preparing = false;
+		if (!file || !Number.isSafeInteger(file.size) || file.size === 0) {
+			const message = t("toast.upload_file_not_found");
 			part.state = "failed";
+			part.errorMessage = message;
+			useToast(message, "error");
 			return;
 		}
-		const cacheKey = JSON.stringify(["video-upload", uid, file.name, file.size, file.lastModified]);
+
+		const resuming = Boolean(part.canResume && part.assetId);
+		if (!resuming) {
+			part.assetId = undefined;
+			part.uploadId = undefined;
+			part.sourceKey = undefined;
+			part.partSize = undefined;
+			part.partCount = undefined;
+			part.uploadedParts = undefined;
+			part.canResume = false;
+			part.progress = 0;
+		}
+		part.preparing = true;
+		part.state = "requesting";
+		part.result = undefined;
+		part.errorMessage = undefined;
+		part.fileName = file.name;
+		part.fileSize = file.size;
+
 		try {
-			const previous = localStorage.getItem(cacheKey) ?? undefined;
-			const target = await getUploadTarget("video", previous);
-			if (part.removed || disposed) return;
-			if (target.provider === "cos" && target.assetId) {
-				part.cos = true;
-				if (!target.uploaded) {
-					localStorage.setItem(cacheKey, target.assetId);
-					const upload = await startCosUpload(target, file, percent => { part.progress = percent; });
-					part.uploader = markRaw(upload); // 上传任务持有第三方 SDK 实例，避免被深层响应式代理。
-					if (part.removed || disposed) {
-						upload.abort();
-						return;
+			const requestTarget = async () => {
+				if (!resuming || !part.assetId) return await requestR2VideoUploadTarget(file.size);
+				try {
+					return await requestR2VideoUploadTarget(file.size, part.assetId);
+				} catch (resumeError) {
+					if (resumeError instanceof VideoUploadError && resumeError.code === "request_failed") {
+						part.assetId = undefined;
+						part.uploadId = undefined;
+						part.sourceKey = undefined;
+						part.partSize = undefined;
+						part.partCount = undefined;
+						part.uploadedParts = undefined;
+						part.canResume = false;
+						part.progress = 0;
+						return await requestR2VideoUploadTarget(file.size);
 					}
-					if (part.state !== "uploading") upload.abort(); // 准备期间用户已经暂停，任务创建后立即挂起，等待恢复。
-					const result = await upload.process;
-					if (part.removed || disposed) return;
-					if (!result.VersionId) throw new Error("COS version ID missing");
-					await completeUploadTarget(target.assetId, result.VersionId);
-				} else if (!target.versionId)
-					throw new Error("COS version ID missing");
-				else
-					await completeUploadTarget(target.assetId, target.versionId);
-				part.result = { assetId: target.assetId };
-			} else if (props.isEditing) {
-				// 编辑模式新增分 P 必须使用 COS，账号未灰度时直接失败，不回退 Cloudflare TUS。
-				part.uploader = undefined;
-				part.state = "failed";
-				useToast(t("toast.add_part_requires_cos"), "error");
-				return;
-			} else {
-				const legacyProgress = computed({
-					get: () => part.progress,
-					set: progress => { part.progress = progress; },
-				});
-				const legacy = new api.video.TusFileUploader(file, legacyProgress, ref(false));
-				part.uploader = markRaw(legacy); // 上传任务持有第三方 SDK 实例，避免被深层响应式代理。
-				if (part.removed || disposed) {
-					legacy.abort();
-					return;
+					throw resumeError;
 				}
-				if (part.state !== "uploading") legacy.abort(); // 准备期间用户已经暂停，任务创建后立即挂起，等待恢复。
-				const id = await legacy.process;
-				if (part.removed || disposed) return;
-				part.result = { link: getCloudflareMpdVideoUrl(id) };
-			}
-			localStorage.removeItem(cacheKey);
-			part.progress = 100;
+			};
+			const target = await requestTarget();
+
 			if (part.removed || disposed) return;
-			part.state = "done";
+			part.assetId = target.assetId;
+			part.uploadId = target.uploadId;
+			part.sourceKey = target.key;
+			part.partSize = target.partSize;
+			part.partCount = target.partCount;
+
+			if (target.uploaded) {
+				part.progress = 100;
+				part.canResume = false;
+				part.result = { assetId: target.assetId };
+				part.state = "queued";
+				if (uploadComplete.value)
+					useToast(t("toast.uploaded_transcoding"), "success");
+				return;
+			}
+
+			const completedParts = new Map<number, string>();
+			if (part.uploadedParts)
+				for (const [partNumberText, partEtag] of Object.entries(part.uploadedParts)) {
+					const partNumber = Number(partNumberText);
+					if (Number.isSafeInteger(partNumber) && partEtag)
+						completedParts.set(partNumber, partEtag);
+				}
+
+			part.state = "uploading";
+			const upload = startR2VideoUpload(
+				target,
+				file,
+				percent => {
+					if (!part.removed && !disposed) part.progress = percent;
+				},
+				{
+					completedParts,
+					onPartUploaded: uploaded => {
+						if (!part.removed && !disposed)
+							part.uploadedParts = { ...part.uploadedParts, [uploaded.partNumber]: uploaded.etag };
+					},
+				},
+			);
+			part.uploader = markRaw(upload);
+			if (part.removed || disposed) {
+				upload.abort();
+				return;
+			}
+
+			const { parts: uploadedParts, size } = await upload.process;
 			part.uploader = undefined;
-			// 队列按顺序上传，最后一个完成的分 P 只会触发一次全员完成提示；之后追加的分 P 再次全部完成时会再次提示。
+			if (part.removed || disposed) return;
+			part.fileSize = size;
+			part.progress = 100;
+
+			part.state = "confirming";
+			await completeR2VideoUpload(target.assetId, {
+				uploadId: target.uploadId,
+				size,
+				parts: uploadedParts,
+			});
+			if (part.removed || disposed) return;
+
+			part.canResume = false;
+			part.result = { assetId: target.assetId };
+			part.state = "queued";
+			// 队列按顺序上传，最后一个完成的分 P 只会触发一次全员入队提示；之后追加的分 P 再次全部就绪时会再次提示。
 			if (uploadComplete.value)
-				useToast(t(cosVideo.value ? "toast.uploaded_transcoding" : "toast.uploaded"), "success");
+				useToast(t("toast.uploaded_transcoding"), "success");
 		} catch (error) {
-			part.uploader = undefined; // 失败的分 P 不再持有可用的上传任务，重试时通过续传键重新开始。
+			part.uploader = undefined;
+			const stageBeforeFailure = part.state;
+			const resumableError = error instanceof VideoUploadError && (error.code === "network_error" || error.code === "url_expired" || error.code === "http_error");
+			part.canResume = Boolean(part.assetId && stageBeforeFailure !== "confirming" && resumableError);
 			if (!part.removed && !disposed) {
+				const message = getUploadErrorMessage(error);
 				part.state = "failed";
-				useToast(t("toast.upload_failed"), "error");
+				part.errorMessage = message;
+				useToast(message, "error");
 				console.error("ERROR", "Upload failed:", error);
 			}
 		} finally {
@@ -330,42 +420,41 @@
 	}
 
 	/**
-	 * 获取分 P 上传状态的文字说明，上传中与暂停时显示进度百分比。
+	 * 获取分 P 上传状态的文字说明，上传中显示进度百分比。
 	 * @param part - 分 P 上传项目。
 	 * @returns 状态文字。
 	 */
 	function getPartStatusText(part: UploadPart) {
 		const percent = `${Math.floor(part.progress)}%`;
 		switch (part.state) {
-			case "uploading":
-			case "paused": return percent;
-			case "queued": return t("upload_part_status.queued");
+			case "idle": return t("upload_part_status.idle");
+			case "requesting": return t("upload_part_status.requesting");
+			case "uploading": return t("upload_part_status.uploading", [percent]);
+			case "confirming": return t("upload_part_status.confirming");
+			case "queued": return t(part.existing ? "upload_part_status.done" : "upload_part_status.queued");
 			case "failed": return t("upload_part_status.failed");
-			case "done": return t("upload_part_status.done");
 			default: return "";
 		}
 	}
 
 	/**
-	 * 暂停分 P 上传。上传中的分 P 挂起任务并让出队列，排队中的分 P 仅标记为暂停。
+	 * 重试上传失败的分 P；可续传时保留原会话与已完成分片，否则申请全新上传代次。
 	 * @param part - 分 P 上传项目。
 	 */
-	function pausePart(part: UploadPart) {
-		if (part.state === "uploading") {
-			part.uploader?.abort();
-			part.state = "paused";
-			processQueue();
-		} else if (part.state === "queued")
-			part.state = "paused";
-	}
-
-	/**
-	 * 恢复或重试分 P 上传，重新排队后由队列继续。
-	 * @param part - 分 P 上传项目。
-	 */
-	function resumePart(part: UploadPart) {
-		if (part.state !== "paused" && part.state !== "failed") return;
-		part.state = "queued";
+	function retryPart(part: UploadPart) {
+		if (part.state !== "failed") return;
+		if (!part.canResume) {
+			part.assetId = undefined;
+			part.uploadId = undefined;
+			part.sourceKey = undefined;
+			part.partSize = undefined;
+			part.partCount = undefined;
+			part.uploadedParts = undefined;
+			part.progress = 0;
+		}
+		part.result = undefined;
+		part.errorMessage = undefined;
+		part.state = "idle";
 		processQueue();
 	}
 
@@ -527,14 +616,24 @@
 			return;
 		}
 
-		const uploadVideoRequest: UploadVideoRequestDto = {
-			videoPart: parts.value.map((part, index) => ({
+		const videoPart: UploadVideoRequestDto["videoPart"] = [];
+		for (const [index, part] of parts.value.entries()) {
+			const assetId = part.result && "assetId" in part.result ? part.result.assetId : part.assetId;
+			if (!assetId) {
+				useToast(t("toast.upload_not_completed"), "error");
+				return;
+			}
+			videoPart.push({
 				id: index,
 				videoPartTitle: part.title.trim() || part.file?.name || "",
-				...part.result,
-			} as UploadVideoRequestDto["videoPart"][number])),
+				assetId,
+			});
+		}
+
+		const uploadVideoRequest: UploadVideoRequestDto = {
+			videoPart,
 			title: title.value,
-			image: isNetworkImage.value ? thumbnailUrl.value : cosVideo.value ? "default" : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
+			image: isNetworkImage.value ? thumbnailUrl.value : "default", // 没上传封面时使用后端默认封面 // TODO: 自动获取视频截图作为封面
 			uploaderId: uid,
 			duration: 300, // TODO: 视频时长
 			description: description.value,
@@ -614,7 +713,7 @@
 				...part.result,
 			})),
 			title: title.value,
-			image: isNetworkImage.value ? thumbnailUrl.value : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
+			image: isNetworkImage.value ? thumbnailUrl.value : "default", // 没上传封面时使用后端默认封面 // TODO: 自动获取视频截图作为封面
 			description: description.value,
 			videoCategory: category.value,
 			copyright: copyright.value,
@@ -738,8 +837,9 @@
 						parts.value = videoInfo.video.videoPart.map(part => ({
 							key: `part-${nextPartKey++}`,
 							title: part.videoPartTitle,
-							state: "done" as const,
+							state: "queued" as const,
 							progress: 100,
+							assetId: part.assetId,
 							result: part.assetId ? { assetId: part.assetId } : { link: part.link },
 							existing: true,
 							pendingReview: part.pendingReview,
@@ -900,25 +1000,25 @@
 										<span v-if="part.pendingReview" class="part-pending-badge force-color yellow">{{ $t("video_status.under_review") }}</span>
 									</div>
 									<div class="part-progress-row">
-										<ProgressBar class="part-progress" :value="part.progress" />
-										<span class="part-status" :class="part.state" role="status">
-											<Icon v-if="part.state === 'done'" name="check" />
+										<ProgressBar class="part-progress" :value="part.state === 'requesting' || part.state === 'confirming' ? undefined : part.progress" />
+										<span
+											v-tooltip:bottom="part.state === 'failed' ? part.errorMessage : undefined"
+											class="part-status"
+											:class="part.state"
+											role="status"
+										>
+											<Icon v-if="part.state === 'queued'" name="check" />
+											<Icon v-else-if="part.state === 'failed'" name="error" />
 											<span>{{ getPartStatusText(part) }}</span>
 										</span>
 									</div>
 								</div>
 								<div class="part-actions">
 									<SoftButton
-										v-if="part.state === 'uploading' || part.state === 'queued'"
-										v-tooltip:bottom="$t('pause')"
-										icon="pause"
-										@click="pausePart(part)"
-									/>
-									<SoftButton
-										v-else-if="part.state === 'paused' || part.state === 'failed'"
-										v-tooltip:bottom="$t('play')"
-										icon="play"
-										@click="resumePart(part)"
+										v-if="part.state === 'failed'"
+										v-tooltip:bottom="$t('retry')"
+										icon="refresh"
+										@click="retryPart(part)"
 									/>
 									<SoftButton v-tooltip:bottom="$t('remove')" icon="close" @click="removePart(part)" />
 								</div>
@@ -1186,7 +1286,7 @@
 				font-size: 16px;
 			}
 
-			&.done {
+			&.queued {
 				color: c(accent);
 			}
 
