@@ -21,7 +21,7 @@
 		t("player.playlist.thead.title"),
 		t("player.playlist.thead.duration"),
 	]);
-	const colWidths = reactive([60, 200, 70]);
+	const colWidths = reactive([60, 190, 80]);
 	const { onGripDown } = useTableColumnResize(colWidths);
 
 	/**

@@ -45,6 +45,13 @@
 		},
 	});
 
+	/** 是否显示播放列表？仅在有多个分 P 时显示。 */
+	const showPlaylist = computed(() => videoParts.value.length > 1);
+
+	watch(showPlaylist, showPlaylist => {
+		if (!showPlaylist && selectedTab.value === "playlist") selectedTab.value = "info";
+	});
+
 	/** 当前选中分 P 的数据。 */
 	const videoPartData = computed(() => videoParts.value[currentPart.value - 1]);
 	const videoSource = computed(() => videoPartData.value?.link);
@@ -158,6 +165,7 @@
 				<TabItem id="info">{{ $t("info") }}</TabItem>
 				<TabItem id="comments">{{ $t("comments") }}</TabItem>
 				<TabItem id="danmakus">{{ $t("danmaku.title", 2) }}</TabItem>
+				<TabItem v-if="showPlaylist" id="playlist">{{ $t("player.playlist.title") }}</TabItem>
 			</TabBar>
 		</div>
 		<div class="below-player">
@@ -195,6 +203,11 @@
 					</div>
 					<div v-else-if="selectedTab === 'danmakus'" class="danmakus">
 						<Danmakus v-if="isMobileWidth" />
+					</div>
+					<div v-else-if="selectedTab === 'playlist' && showPlaylist" class="playlist">
+						<ClientOnly>
+							<PlayerVideoPanelPlaylist v-if="isMobileWidth" v-model:part="currentPart" :parts="videoParts" />
+						</ClientOnly>
 					</div>
 				</Transition>
 			</component>
@@ -268,7 +281,8 @@
 			width: 100%;
 		}
 
-		.danmakus {
+		.danmakus,
+		.playlist {
 			display: flex;
 			flex-direction: column;
 			height: 100%;
