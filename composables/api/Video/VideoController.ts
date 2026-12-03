@@ -1,6 +1,6 @@
 import * as tus from "tus-js-client";
 import { DELETE, GET, POST, uploadFile2CloudflareImages } from "../Common";
-import type { ApprovePendingReviewVideoRequestDto, ApprovePendingReviewVideoResponseDto, CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoRequestDto, DeleteVideoResponseDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, PendingReviewVideoResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
+import type { ApprovePendingReviewVideoRequestDto, ApprovePendingReviewVideoResponseDto, CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoRequestDto, DeleteVideoResponseDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosRequestDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, PendingReviewVideoResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
 
 const BACK_END_URI = environment.backendUri;
 const VIDEO_API_URI = `${BACK_END_URI}video`;
@@ -74,14 +74,21 @@ export const uploaderGetVideoByKvid = async (uploaderGetVideoByKvidRequest: Uplo
 };
 
 /**
- * 获取当前登录创作者的全部稿件及其转码、审核状态。
+ * 分页获取当前登录创作者的稿件及其转码、审核状态。
+ * @param getSelfVideosRequest - 分页获取创作者稿件状态的请求参数。
  * @param headerCookie - 从客户端发起 SSR 请求时传递的 Header 中的 Cookie 部分，在 SSR 时将其转交给后端 API。
- * @returns 当前登录创作者全部稿件状态的请求响应。
+ * @returns 当前页的创作者稿件状态列表和稿件总数。
  */
-export const getSelfVideos = async (headerCookie?: { cookie?: string | undefined }): Promise<GetSelfVideosResponseDto> => {
+export const getSelfVideos = async (getSelfVideosRequest?: GetSelfVideosRequestDto, headerCookie?: { cookie?: string | undefined }): Promise<GetSelfVideosResponseDto> => {
+	const page = getSelfVideosRequest?.pagination.page ?? 1;
+	const pageSize = getSelfVideosRequest?.pagination.pageSize ?? 20;
 	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
 	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const result = await $fetch<GetSelfVideosResponseDto>(`${VIDEO_API_URI}/self`, { headers: headerCookie, credentials: "include" });
+	const result = await $fetch<GetSelfVideosResponseDto>(`${VIDEO_API_URI}/self`, {
+		query: { page, pageSize },
+		headers: headerCookie,
+		credentials: "include",
+	});
 	if (result)
 		return result;
 	else

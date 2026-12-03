@@ -18,12 +18,19 @@
 	const showEditor = ref(false);
 	const files = reactive<File[]>([]);
 
+	const SELF_VIDEOS_POLL_INTERVAL = 30000;
+
 	const videos = ref<GetSelfVideosResponseDto>();
+	const page = ref(1);
+	const pageSize = ref(20);
 	const totalViewCount = computed(() => videos.value?.videos.reduce((total, video) => total + (video.watchedCount ?? 0), 0));
 	let videoRequestId = 0;
+	let isFetchingVideos = false;
 
 	const selfUserInfoStore = useSelfUserInfoStore();
 	const headerCookie = useRequestHeaders(["cookie"]);
+	const documentVisibility = useDocumentVisibility();
+	const shouldPollVideos = computed(() => selfUserInfoStore.isLoggedIn && Boolean(selfUserInfoStore.userInfo.uid) && !showEditor.value && documentVisibility.value === "visible");
 
 	const selfVideoPublishStatusMap: Record<SelfVideoPublishStatus, ContentsManagementVideoStatus> = {
 		transcoding: "processing",
@@ -34,19 +41,30 @@
 
 	/**
 	 * 获取当前用户的投稿列表。
-	 * @param preserveCurrent - 是否在手动刷新期间保留当前列表？
+	 * @param preserveCurrent - 是否在手动刷新或轮询期间保留当前列表？
 	 */
 	async function fetchUserVideoData(preserveCurrent = false) {
 		const requestId = ++videoRequestId;
 		const uid = selfUserInfoStore.userInfo.uid;
 		if (!preserveCurrent) videos.value = undefined;
-		if (!selfUserInfoStore.isLoggedIn || !uid) return;
+		if (!selfUserInfoStore.isLoggedIn || !uid) {
+			isFetchingVideos = false;
+			return;
+		}
+		isFetchingVideos = true;
 		try {
-			const videosResponse = await api.video.getSelfVideos(headerCookie);
+			const videosResponse = await api.video.getSelfVideos({
+				pagination: {
+					page: page.value,
+					pageSize: pageSize.value,
+				},
+			}, headerCookie);
 			if (requestId !== videoRequestId) return;
 			if (!videosResponse.success) throw new Error(videosResponse.message);
 			videos.value = videosResponse;
-		} catch (error) { console.error(error); }
+		} catch (error) { console.error(error); } finally {
+			if (requestId === videoRequestId) isFetchingVideos = false;
+		}
 	}
 
 	/**
@@ -56,7 +74,12 @@
 	function removeVideo(videoId: number) {
 		if (!videos.value) return;
 		const remainingVideos = videos.value.videos.filter(video => video.videoId !== videoId);
-		videos.value = { ...videos.value, videos: remainingVideos, videosCount: remainingVideos.length };
+		const removedCount = videos.value.videos.length - remainingVideos.length;
+		videos.value = {
+			...videos.value,
+			videos: remainingVideos,
+			videosCount: Math.max(0, videos.value.videosCount - removedCount),
+		};
 	}
 
 	/**
@@ -157,7 +180,35 @@
 	 */
 	async function handleSubmitted() {
 		resetUploadEditor();
+		page.value = 1;
 		await fetchUserVideoData();
+	}
+
+	const { pause: pauseVideoPolling, resume: resumeVideoPolling } = useIntervalFn(() => {
+		if (isFetchingVideos) return;
+		fetchUserVideoData(true);
+	}, SELF_VIDEOS_POLL_INTERVAL, { immediate: false });
+
+	/**
+	 * 根据当前页面状态开启或暂停稿件进度轮询。
+	 */
+	function syncVideoPolling() {
+		if (!import.meta.client) return;
+		if (shouldPollVideos.value)
+			resumeVideoPolling();
+		else
+			pauseVideoPolling();
+	}
+
+	/**
+	 * 手动刷新稿件列表并重置轮询周期。
+	 */
+	async function refreshUserVideoData() {
+		if (shouldPollVideos.value) {
+			pauseVideoPolling();
+			resumeVideoPolling();
+		}
+		await fetchUserVideoData(true);
 	}
 
 	const [DefineCountCard, CountCard] = createReusableTemplate<{
@@ -165,8 +216,17 @@
 		icon: DeclaredIcons;
 		name: string;
 	}>();
-	
-	watch([() => selfUserInfoStore.isLoggedIn, () => selfUserInfoStore.userInfo.uid], () => fetchUserVideoData());
+
+	onMounted(() => syncVideoPolling());
+	watch(shouldPollVideos, () => syncVideoPolling());
+	watch(documentVisibility, (current, previous) => {
+		if (previous === "hidden" && current === "visible" && shouldPollVideos.value && !isFetchingVideos)
+			fetchUserVideoData(true);
+	});
+	watch([() => selfUserInfoStore.isLoggedIn, () => selfUserInfoStore.userInfo.uid], () => {
+		page.value = 1;
+		fetchUserVideoData();
+	});
 	await fetchUserVideoData();
 </script>
 
@@ -232,7 +292,7 @@
 				</div>
 				<ClientOnly>
 					<div class="list-toolbar">
-						<SoftButton v-tooltip:bottom="$t('refresh')" icon="refresh" @click="fetchUserVideoData(true)" />
+						<SoftButton v-tooltip:bottom="$t('refresh')" icon="refresh" @click="refreshUserVideoData" />
 					</div>
 					<div class="video-list">
 						<ContentsManagementVideoCard

@@ -319,16 +319,29 @@ export type SelfVideoItemDto = {
 };
 
 /**
- * 获取当前登录创作者全部稿件状态的请求响应
+ * 分页获取当前登录创作者稿件状态的请求载荷。
+ */
+export type GetSelfVideosRequestDto = {
+	/** 分页查询。 */
+	pagination: {
+		/** 当前在第几页，从 1 开始。 */
+		page: number;
+		/** 一页显示多少条。 */
+		pageSize: number;
+	};
+};
+
+/**
+ * 分页获取当前登录创作者稿件状态的请求响应。
  */
 export type GetSelfVideosResponseDto = {
-	/** 是否请求成功 */
+	/** 是否请求成功？ */
 	success: boolean;
-	/** 附加的文本消息 */
+	/** 附加的文本消息。 */
 	message?: string;
-	/** 稿件总数 */
+	/** 创作者名下的稿件总数（不受分页影响）。 */
 	videosCount: number;
-	/** 创作者的全部稿件列表 */
+	/** 当前页的稿件列表。 */
 	videos: SelfVideoItemDto[];
 };
 
