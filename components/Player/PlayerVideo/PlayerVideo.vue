@@ -6,13 +6,15 @@
 <script setup lang="ts">
 	import type shaka from "shaka-player";
 	import { numbers } from "virtual:scss-var:theme/_variables";
-	import { basicDanmakuCommentStyle, createDanmakuComment } from "./PlayerVideoDanmakuSender.vue";
+	import { basicDanmakuCommentStyle } from "./PlayerVideoDanmakuSender.vue";
 
 	const props = defineProps<{
 		/** 视频源。 */
 		src: string;
 		/** 视频 ID。 */
 		videoId: number;
+		/** 当前分 P 的稳定 ID。 */
+		partId?: string;
 		/** 视频标题。 */
 		title: string;
 		/** 视频封面地址。 */
@@ -227,15 +229,19 @@
 		large: 28,
 	};
 
-	/**
-	 * Fetch video danmaku
-	 */
-	async function fetchDanmaku() {
-		try {
-			const getDanmakuByKvidRequest: GetDanmakuByKvidRequestDto = { videoId: props.videoId };
-			const danmakuListResult = await api.danmaku.getDanmakuByKvid(getDanmakuByKvidRequest);
+	watch([() => props.videoId, () => props.partId, part], async ([videoId, partId, partNumber], _previous, onCleanup) => {
+		let active = true;
+		onCleanup(() => { active = false; });
+		initialDanmaku.value = [];
 
-			if (danmakuListResult.success && danmakuListResult.danmaku && danmakuListResult.danmaku.length > 0) {
+		// 缺少稳定 ID 时，旧接口只能查询首个分 P。
+		if (!partId && partNumber !== 1) return;
+
+		try {
+			const danmakuListResult = await api.danmaku.getDanmakuByKvid({ videoId, partId });
+			if (!active) return;
+
+			if (danmakuListResult.success && danmakuListResult.danmaku?.length) {
 				// 初始化视频上的弹幕列表
 				initialDanmaku.value = danmakuListResult.danmaku.map(danmaku => ({
 					text: danmaku.text,
@@ -255,11 +261,11 @@
 				}));
 			}
 		} catch (error) {
+			if (!active) return;
 			useToast(t("player.error.getDanmaku"), "error");
 			console.error("ERROR", "Failed to get danmaku:", error);
 		}
-	}
-	watch(() => props.videoId, fetchDanmaku, { immediate: true });
+	}, { immediate: true });
 
 	watch(willSendDanmaku, danmaku => {
 		if (danmaku)

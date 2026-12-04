@@ -54,6 +54,8 @@
 
 	/** 当前选中分 P 的数据。 */
 	const videoPartData = computed(() => videoParts.value[currentPart.value - 1]);
+	const danmakuPartId = computed(() => videoPartData.value?.partId);
+	const danmakuPartKey = computed(() => danmakuPartId.value ?? currentPart.value);
 	const videoSource = computed(() => videoPartData.value?.link);
 	const transcodingHeights = computed(() => videoPartData.value?.pendingTiers?.map(tier => parseInt(tier, 10)) ?? []);
 
@@ -61,6 +63,11 @@
 	const currentTime = ref(NaN);
 	const sendDanmaku = ref<DanmakuComment[]>();
 	const insertDanmaku = ref<DanmakuListItem[]>();
+
+	watch(danmakuPartKey, () => {
+		sendDanmaku.value = undefined;
+		insertDanmaku.value = [];
+	}, { flush: "sync" });
 
 	/**
 	 * Fetch video data.
@@ -137,8 +144,15 @@
 
 		<DefineDanmakus>
 			<ClientOnly>
-				<PlayerVideoDanmakuList v-model="insertDanmaku" />
-				<PlayerVideoDanmakuSender v-model="sendDanmaku" :videoId="videoDetails?.videoId ?? 0" :currentTime :editable="!isBlockedByUploader" />
+				<PlayerVideoDanmakuList :key="`list-${danmakuPartKey}`" v-model="insertDanmaku" />
+				<PlayerVideoDanmakuSender
+					v-if="videoSource && (danmakuPartId || currentPart === 1)"
+					v-model="sendDanmaku"
+					:videoId="videoDetails?.videoId ?? 0"
+					:partId="danmakuPartId"
+					:currentTime
+					:editable="!isBlockedByUploader"
+				/>
 			</ClientOnly>
 		</DefineDanmakus>
 
@@ -146,6 +160,7 @@
 			<PlayerVideo
 				v-if="videoSource !== undefined"
 				:videoId="videoDetails?.videoId ?? 0"
+				:partId="danmakuPartId"
 				:src="videoSource"
 				:transcodingHeights
 				:parts="videoParts"

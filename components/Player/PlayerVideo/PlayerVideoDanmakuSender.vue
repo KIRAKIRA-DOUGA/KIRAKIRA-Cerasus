@@ -48,6 +48,8 @@
 		currentTime: number;
 		/** 视频 ID。 */
 		videoId: number;
+		/** 当前分 P 的稳定 ID。 */
+		partId?: string;
 		/** 是否可以填写弹幕（用户如果被屏蔽等情况下无法填写弹幕） */
 		editable?: boolean;
 	}>(), {
@@ -90,6 +92,7 @@
 
 		const emitDanmakuRequestData: EmitDanmakuRequestDto = {
 			videoId: props.videoId,
+			partId: props.partId,
 			time: props.currentTime || 0,
 			text,
 			color: format.color.hex,

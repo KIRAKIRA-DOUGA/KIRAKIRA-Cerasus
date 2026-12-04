@@ -4,8 +4,10 @@ import { VideoTag } from "./VideoTagControllerDto.js";
  * 单个视频分 P 数据参数
  */
 export type VideoPartDto = {
-	/** 分 P ID */
+	/** 分 P 顺序。 */
 	id: number;
+	/** 稳定的分 P ID。 */
+	partId?: string;
 	/** 视频分 P 标题 */
 	videoPartTitle: string;
 	/** 视频直链 */
