@@ -173,6 +173,7 @@ export default {
 			repeat_one: "반복",
 			shuffle: "섞기",
 		},
+		chapter: {},
 	},
 	danmaku: {
 		title: "탄막",
@@ -343,6 +344,7 @@ export default {
 		clear_profile: "프로필 정보를 지우시겠어요? (아바타는 유지되며, 이 작업은 되돌릴 수 없습니다.)",
 		block_user: {},
 		hide_user: {},
+		delete_video: {},
 	},
 	announcement: {},
 	under_construction: {},

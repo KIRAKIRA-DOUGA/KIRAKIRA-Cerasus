@@ -10,6 +10,7 @@
 	const colWidths = reactive([70, 130, 180]);
 	const danmakuList = ref<Array<{ item: DanmakuListItem; key: PropertyKey }>>([]);
 	const sortBy = reactive<[column: "videoTime" | "sendTime", order: SortOrder]>(["sendTime", "ascending"]);
+	const { onGripDown } = useTableColumnResize(colWidths);
 
 	/**
 	 * 更新弹幕列表。
@@ -38,31 +39,6 @@
 			if (sortBy[1] === "descending") compare = -compare;
 			return compare;
 		});
-	}
-
-	/**
-	 * 拖拽抓柄逻辑处理。
-	 * @param e - 指针事件（包括鼠标和触摸）。
-	 */
-	function onGripDown(e: PointerEvent) {
-		const grip = e.target as HTMLDivElement;
-		const index = +grip.dataset.index!;
-		const th = grip.parentElement as HTMLTableCellElement;
-		const gripWidth = grip.getBoundingClientRect().width;
-		const thRect = th.getBoundingClientRect();
-		const left = thRect.left;
-		const x = e.pageX - left - grip.offsetLeft;
-		forceCursor("col-resize");
-		const pointerMove = (e: PointerEvent) => {
-			colWidths[index] = Math.max(e.pageX - left - x + gripWidth, 60);
-		};
-		const pointerUp = (_e: PointerEvent) => {
-			document.removeEventListener("pointermove", pointerMove);
-			document.removeEventListener("pointerup", pointerUp);
-			forceCursor(null);
-		};
-		document.addEventListener("pointermove", pointerMove);
-		document.addEventListener("pointerup", pointerUp);
 	}
 
 	/**

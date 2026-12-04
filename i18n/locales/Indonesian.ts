@@ -183,6 +183,7 @@ export default {
 			repeat_one: "Ulangi Sekali",
 			shuffle: "Acak",
 		},
+		chapter: {},
 	},
 	danmaku: {
 		title: "Danmaku",
@@ -404,7 +405,6 @@ export default {
 		username_requirements_unique: "Nama pengguna harus unik.",
 		nickname: "Nama Panggilan",
 		nickname_requirements: "1~20 karakter, sertakan hanya angka, upper & lower case huruf Latin, huruf Vietnam, karakter CJK, Hiragana/Katakana umum, suku kata Hangul modern, simbol spesial \"-\", \"_\".",
-		username_nickname_requirements: "Nama Pengguna dan Nama Panggilan harus @:user.nickname_requirements",
 		bio: "Bio",
 		gender: "Gender",
 		memo: "Memo",
@@ -569,6 +569,7 @@ export default {
 		clear_profile: "Yakin ingin mengosongkan profil Anda? (Avatar Anda akan tetap tersimpan. Tindakan ini tidak dapat dibatalkan.)",
 		block_user: {},
 		hide_user: {},
+		delete_video: {},
 	},
 	current_time: "Waktu Saat Ini",
 	improve_translation: "Improvisasikan terjemahan",

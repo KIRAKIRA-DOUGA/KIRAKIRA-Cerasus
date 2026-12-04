@@ -1,0 +1,462 @@
+<docs>
+	# 内容管理视频卡片
+
+	用于展示创作者已上传的视频条目，支持显示处理中、处理失败、审核中、审核未通过状态徽章与各分辨率档位转码进度，并提供编辑与删除操作。
+</docs>
+
+<script lang="ts">
+	/** 内容管理视频卡片的视频状态。 */
+	export type ContentsManagementVideoStatus = "published" | "processing" | "failed" | "under_review" | "rejected";
+</script>
+
+<script setup lang="ts">
+	const { t } = useI18n();
+
+	const props = defineProps<{
+		videoId: number;
+		title: string;
+		image?: string;
+		date?: Date; // 上传日期
+		category?: string;
+		viewCount?: number;
+		upvoteCount?: number;
+		downvoteCount?: number;
+		commentCount?: number;
+		danmakuCount?: number;
+		collectCount?: number;
+		uploader?: string;
+		uploaderId?: number;
+		duration?: Duration;
+		/** 视频状态，未传入或为已发布时不显示状态标签。 */
+		status?: ContentsManagementVideoStatus;
+		/** 审核未通过原因，仅在审核未通过状态时作为提示显示。 */
+		rejectReason?: string;
+		/** 已完成基础档转码的分 P 数量。 */
+		readyPartCount?: number;
+		/** 总分 P 数量。 */
+		totalPartCount?: number;
+		/** 各分 P 状态摘要。 */
+		partStatuses?: SelfVideoPartStatusDto[];
+		/** 已发布稿件中处于待审核状态的新增分 P 数量。 */
+		pendingPartCount?: number;
+	}>();
+	const emits = defineEmits<{
+		deleted: [videoId: number];
+	}>();
+
+	type VideoStatusMeta = {
+		/** 语义色板类名。 */
+		color: "blue" | "yellow" | "red";
+		/** 状态文案。 */
+		label: string;
+		/** 图标名称。 */
+		icon?: DeclaredIcons;
+		/** 是否显示加载中的进度环？ */
+		loading?: boolean;
+		/** 状态详细提示。 */
+		tooltip?: string;
+		/** 附在状态文案后的补充信息。 */
+		detail?: string;
+		/** 是否紧随该徽章展示各分辨率档位转码状态？ */
+		showTiers?: boolean;
+	};
+
+	const tierStates = computed<{ tier: VideoTierName; state: VideoTierState }[]>(() => {
+		const tierOrder: VideoTierName[] = ["480p", "540p", "720p", "1080p"];
+		const statePriority: VideoTierState[] = ["failed", "processing", "queued", "ready", "skipped"];
+		return tierOrder.flatMap(tier => {
+			const states = props.partStatuses?.map(part => part.tiers?.[tier]).filter((state): state is VideoTierState => state !== undefined) ?? [];
+			if (states.length === 0) return [];
+			const state = statePriority.find(priority => states.includes(priority));
+			if (!state || state === "skipped") return [];
+			return [{ tier, state }];
+		});
+	});
+
+	const isTierProcessing = computed(() => props.status !== "processing" && props.status !== "failed" && tierStates.value.some(({ state }) => state === "queued" || state === "processing"));
+
+	const statusBadges = computed<VideoStatusMeta[]>(() => {
+		const badges: VideoStatusMeta[] = [];
+		const partDetail = props.totalPartCount !== undefined && props.totalPartCount > 1 ? t("video_status.part_count", [props.readyPartCount ?? 0, props.totalPartCount]) : undefined;
+		switch (props.status) {
+			case "under_review":
+				badges.push({
+					color: "yellow",
+					label: t("video_status.under_review"),
+					icon: "gavel",
+				});
+				break;
+			case "rejected":
+				badges.push({
+					color: "red",
+					label: t("video_status.rejected"),
+					icon: "gavel",
+					tooltip: props.rejectReason?.trim() || undefined,
+				});
+				break;
+			default:
+				break;
+		}
+		if (props.pendingPartCount !== undefined && props.pendingPartCount > 0)
+			badges.push({
+				color: "yellow",
+				label: t("video_status.parts_under_review", [props.pendingPartCount]),
+				icon: "gavel",
+			});
+		if (props.status === "failed")
+			badges.push({
+				color: "red",
+				label: t("video_status.failed"),
+				icon: "error",
+				detail: partDetail,
+				showTiers: true,
+			});
+		else if (props.status === "processing" || isTierProcessing.value)
+			badges.push({
+				color: "blue",
+				label: t("video_status.processing"),
+				loading: true,
+				detail: props.status === "processing" ? partDetail : undefined,
+				showTiers: true,
+			});
+		return badges;
+	});
+
+	const flyoutDeleteConfirm = ref<FlyoutModel>();
+	const isDeleting = ref(false);
+
+	/** 删除成功后通知列表移除视频；失败时保留确认框以便重试。 */
+	async function deleteVideo() {
+		if (isDeleting.value) return;
+		isDeleting.value = true;
+		try {
+			const result = await api.video.deleteSelfVideo({ videoId: props.videoId });
+			if (!result?.success) {
+				useToast(t("toast.video_delete_failed"), "error");
+				return;
+			}
+			flyoutDeleteConfirm.value = undefined;
+			emits("deleted", props.videoId);
+			useToast(t("toast.video_delete_success"), "success");
+		} catch (error) {
+			useToast(t("toast.video_delete_failed"), "error");
+			console.error("ERROR", "Failed to delete video:", error);
+		} finally {
+			isDeleting.value = false;
+		}
+	}
+
+	const [DefineCountItem, CountItem] = createReusableTemplate<{
+		value: number | string;
+		icon: DeclaredIcons;
+	}>();
+</script>
+
+<template>
+	<Comp>
+		<DefineCountItem v-slot="{ value, icon }">
+			<div class="count-item">
+				<Icon :name="icon" />
+				<span>{{ value }}</span>
+			</div>
+		</DefineCountItem>
+		<div class="info">
+			<LocaleLink v-ripple :to="`/video/kv${videoId}`" class="cover-wrapper lite">
+				<NuxtImg
+					v-if="image"
+					:provider="environment.cloudflareImageProvider"
+					:src="image"
+					alt="cover"
+					class="cover"
+					:draggable="false"
+					format="avif"
+					width="320"
+					height="180"
+					:placeholder="[50, 50, 100, 5]"
+				/>
+				<div v-else class="cover placeholder">
+					<Icon name="movie" />
+				</div>
+			</LocaleLink>
+			<div class="text-wrapper">
+				<div class="header">
+					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
+					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
+					<div v-if="statusBadges.length > 0" class="status-badges">
+						<template v-for="badge in statusBadges" :key="badge.label">
+							<span
+								v-tooltip:bottom="badge.tooltip"
+								class="status-badge force-color"
+								:class="badge.color"
+								role="status"
+							>
+								<ProgressRing v-if="badge.loading" />
+								<Icon v-else :name="badge.icon!" />
+								<span>{{ badge.label }}</span>
+								<span v-if="badge.detail" class="detail">{{ badge.detail }}</span>
+							</span>
+							<template v-if="badge.showTiers && tierStates.length > 0">
+								<span
+									v-for="{ tier, state } in tierStates"
+									:key="tier"
+									class="tier-chip"
+									:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
+								>
+									<Icon v-if="state === 'ready'" name="check" />
+									<ProgressRing v-else-if="state === 'processing'" />
+									<Icon v-else-if="state === 'failed'" name="error" />
+									<span>{{ tier.toUpperCase() }}</span>
+								</span>
+							</template>
+						</template>
+					</div>
+				</div>
+				<p class="counts">
+					<CountItem v-if="viewCount !== undefined" icon="play" :value="viewCount" />
+					<CountItem v-if="upvoteCount !== undefined" icon="thumb_up" :value="upvoteCount" />
+					<CountItem v-if="downvoteCount !== undefined" icon="thumb_down" :value="downvoteCount" />
+					<CountItem v-if="commentCount !== undefined" icon="chat_bubble" :value="commentCount" />
+					<CountItem v-if="danmakuCount !== undefined" icon="danmaku" :value="danmakuCount" />
+					<CountItem v-if="collectCount !== undefined" icon="star" :value="collectCount" />
+				</p>
+			</div>
+		</div>
+		<div class="actions">
+			<SoftButton icon="edit" :href="`/contents-management/edit/video/kv${videoId}`" :active="false" />
+			<SoftButton icon="delete" @click="e => flyoutDeleteConfirm = [e, 'y']" />
+			<FlyoutConfirm v-model="flyoutDeleteConfirm" :title="$t('confirm.delete_video.title')" icon="delete">
+				{{ $t('confirm.delete_video.content', [title]) }}
+				<template #footer>
+					<Button @click="deleteVideo" severity="danger" :loading="isDeleting" :disabled="isDeleting">{{ $t('delete') }}</Button>
+				</template>
+			</FlyoutConfirm>
+		</div>
+	</Comp>
+</template>
+
+<style scoped lang="scss">
+	@mixin cover-hover {
+		scale: 115%;
+		filter: brightness(0.85);
+		transition-duration: 250ms;
+	}
+
+	:comp {
+		@include round-small;
+		@include chip-shadow;
+
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 16px;
+
+		@include mobile {
+			flex-direction: column;
+			gap: 4px;
+			align-items: stretch;
+			padding-bottom: 4px;
+		}
+	}
+
+	.info {
+		display: flex;
+		flex-grow: 1;
+		min-width: 0;
+
+		/* 封面或标题 hover 时联动显示两者的 hover 效果。 */
+		&:has(.cover-wrapper:any-hover, a.title:any-hover) {
+			.cover-wrapper {
+				img.cover,
+				.cover :deep(img) {
+					@include cover-hover;
+				}
+
+				.placeholder {
+					background-color: c(text-color, 15%);
+				}
+			}
+
+			.text-wrapper .title {
+				color: c(accent);
+			}
+		}
+	}
+
+	.cover-wrapper {
+		@include round-large;
+		position: relative;
+		flex-shrink: 0;
+		width: 160px;
+		height: 90px;
+		aspect-ratio: 16 / 9;
+		margin-right: 16px;
+		overflow: clip;
+
+		@include mobile {
+			width: 80px;
+			height: 45px;
+		}
+
+		.cover {
+			&,
+			:deep(img) {
+				width: 100%;
+				height: 100%;
+				object-fit: cover;
+			}
+
+			.icon {
+				@include square(50%);
+				color: c(text-color, 20%);
+
+				&:deep(svg) {
+					@include square(100%);
+				}
+			}
+		}
+
+		img.cover,
+		.cover :deep(img) {
+			transition-duration: 1s;
+		}
+
+		.placeholder {
+			@include flex-center;
+			background-color: c(text-color, 10%);
+		}
+
+		:deep(.ripple-circle) {
+			z-index: 4;
+		}
+	}
+
+	.text-wrapper {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		justify-content: space-between;
+		min-width: 0;
+		color: c(icon-color);
+
+		.header {
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+			align-items: start;
+		}
+
+		.title {
+			color: c(text-color);
+			font-weight: 500;
+		}
+
+		.date {
+			font-size: 12px;
+		}
+
+		.counts {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 4px 16px;
+		}
+	}
+
+	.status-badges {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 4px;
+	}
+
+	@mixin status-chip {
+		@include round-small;
+		display: inline-flex;
+		gap: 4px;
+		align-items: center;
+		height: 24px;
+		padding: 0 8px;
+		font-size: 12px;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.status-badge,
+	.tier-chip {
+		@include status-chip;
+	}
+
+	.status-badge {
+		color: c(accent);
+		background-color: c(accent-10);
+
+		html.dark & {
+			color: c(accent-80);
+		}
+
+		.icon {
+			font-size: 16px;
+		}
+
+		.progress-ring {
+			--size: 14px;
+			--thickness: 2px;
+			color: currentColor;
+		}
+
+		.detail {
+			margin-left: 2px;
+			font-variant-numeric: tabular-nums;
+			opacity: 0.7;
+		}
+	}
+
+	.tier-chip {
+		color: c(icon-color);
+		font-variant-numeric: tabular-nums;
+		background-color: c(hover-overlay);
+
+		.icon {
+			font-size: 14px;
+		}
+
+		.progress-ring {
+			--size: 12px;
+			--thickness: 2px;
+			color: currentColor;
+		}
+
+		&.processing,
+		&.failed {
+			color: c(accent);
+			background-color: c(accent-10);
+
+			html.dark & {
+				color: c(accent-80);
+			}
+		}
+
+		&.queued {
+			color: c(gray-40);
+		}
+	}
+
+	.actions {
+		display: flex;
+		flex-shrink: 0;
+
+		.soft-button {
+			--wrapper-size: 48px;
+			--ripple-size: var(--wrapper-size);
+		}
+	}
+
+	.count-item {
+		@include flex-center;
+		gap: 2px;
+		font-size: 12px;
+
+		.icon {
+			font-size: 16px;
+		}
+	}
+</style>
