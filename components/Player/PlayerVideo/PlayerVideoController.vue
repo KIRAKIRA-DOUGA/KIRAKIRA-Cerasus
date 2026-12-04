@@ -6,11 +6,11 @@
 	import type shaka from "shaka-player";
 
 	type QualityMenuItem = {
-		height: number | undefined;
+		shortEdge: number | undefined;
 		transcoding: false;
 		track: shaka.extern.Track;
 	} | {
-		height: number;
+		shortEdge: number;
 		transcoding: true;
 	};
 
@@ -86,11 +86,13 @@
 	const volumeMenu = ref<MenuModel>();
 	const rateMenu = ref<MenuModel>();
 	const qualityMenu = ref<MenuModel>();
+	const trackShortEdge = ({ width, height }: shaka.extern.Track) => width && height ? Math.min(width, height) : height ?? undefined;
+	const selectedShortEdge = computed(() => selectedTrack.value && trackShortEdge(selectedTrack.value));
 	const qualityItems = computed<QualityMenuItem[]>(() => {
-		const trackItems = props.tracks.map(track => ({ height: track.height, transcoding: false as const, track }));
-		const trackHeights = new Set(props.tracks.map(track => track.height));
-		const transcodingItems = props.transcodingHeights.filter(height => !trackHeights.has(height)).map(height => ({ height, transcoding: true as const }));
-		return [...trackItems, ...transcodingItems].sort((a, b) => (b.height || 0) - (a.height || 0));
+		const trackItems = props.tracks.map(track => ({ shortEdge: trackShortEdge(track), transcoding: false as const, track }));
+		const trackShortEdges = new Set(trackItems.map(item => item.shortEdge));
+		const transcodingItems = props.transcodingHeights.filter(shortEdge => !trackShortEdges.has(shortEdge)).map(shortEdge => ({ shortEdge, transcoding: true as const }));
+		return [...trackItems, ...transcodingItems].sort((a, b) => (b.shortEdge || 0) - (a.shortEdge || 0));
 	});
 	const isDraggingSlider = ref(false);
 	const pendingTime = ref<number>(NaN);
@@ -106,7 +108,7 @@
 	 * @returns 用于渲染列表的键值。
 	 */
 	function qualityItemKey(item: QualityMenuItem) {
-		return item.transcoding ? `transcoding-${item.height}` : item.track.id;
+		return item.transcoding ? `transcoding-${item.shortEdge}` : item.track.id;
 	}
 
 	/**
@@ -283,17 +285,17 @@
 				<CapsuleSlider v-model="playbackRateLinear" :min="-2" :max="2" :displayValue="playbackRateText" :defaultValue="0" />
 			</template>
 		</PlayerVideoMenu>
-		<PlayerVideoMenu v-if="selectedTrack && selectedTrack.height" v-model="qualityMenu">
+		<PlayerVideoMenu v-if="selectedShortEdge" v-model="qualityMenu">
 			<menu @contextmenu.prevent>
 				<RadioOption
 					v-for="item in qualityItems"
 					:key="qualityItemKey(item)"
-					:active="!item.transcoding && selectedTrack.height === item.height"
+					:active="!item.transcoding && selectedTrack?.id === item.track.id"
 					:disabled="item.transcoding"
 					class="quality-item"
 					@click="selectQuality(item)"
 				>
-					<span>{{ item.height }}P</span>
+					<span>{{ item.shortEdge }}P</span>
 					<span v-if="item.transcoding" class="kbps">{{ $t("player.quality.transcoding") }}</span>
 					<span v-else-if="item.track.videoBandwidth" class="kbps">{{ Math.round(item.track.videoBandwidth / 1000) }} Kbps</span>
 				</RadioOption>
@@ -344,9 +346,9 @@
 				<span class="duration">{{ duration }}</span>
 			</div>
 			<SoftButton
-				v-if="selectedTrack && selectedTrack.height"
+				v-if="selectedShortEdge"
 				class="quality-button"
-				:text="`${selectedTrack.height}P`"
+				:text="`${selectedShortEdge}P`"
 				@pointerenter="e => isMouse(e) && (qualityMenu = e)"
 				@pointerleave="e => isMouse(e) && (qualityMenu = undefined)"
 				@click="e => mobile() && (qualityMenu = e)"

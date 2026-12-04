@@ -250,7 +250,7 @@ export type UploaderGetVideoByKvidResponseDto = {
 	};
 };
 
-export type VideoTierName = "480p" | "720p" | "1080p";
+export type VideoTierName = "480p" | "540p" | "720p" | "1080p";
 
 /**
  * 单个视频分档的处理状态

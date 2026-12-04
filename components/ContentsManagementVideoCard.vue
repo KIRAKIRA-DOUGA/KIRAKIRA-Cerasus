@@ -62,7 +62,7 @@
 	};
 
 	const tierStates = computed<{ tier: VideoTierName; state: VideoTierState }[]>(() => {
-		const tierOrder: VideoTierName[] = ["480p", "720p", "1080p"];
+		const tierOrder: VideoTierName[] = ["480p", "540p", "720p", "1080p"];
 		const statePriority: VideoTierState[] = ["failed", "processing", "queued", "ready", "skipped"];
 		return tierOrder.flatMap(tier => {
 			const states = props.partStatuses?.map(part => part.tiers?.[tier]).filter((state): state is VideoTierState => state !== undefined) ?? [];
