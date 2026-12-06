@@ -15,6 +15,8 @@
 		videoId: number;
 		/** 当前分 P 的稳定 ID。 */
 		partId?: string;
+		/** 当前分 P 的 R2 素材 ID。 */
+		assetId?: string;
 		/** 视频标题。 */
 		title: string;
 		/** 视频封面地址。 */
@@ -296,11 +298,16 @@
 	const playerVersion = ref("");
 
 	// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
+	const SOURCE_REFRESH_WINDOW_MS = 60_000;
+	const SOURCE_REFRESH_BACKOFF_MS = [2000, 5000];
+	const playbackError = ref(false);
 	let loadedSource = props.src;
-	let refreshing = false;
+	let refreshing: { controller: AbortController; forced: boolean } | undefined;
+	let refreshAttempts: number[] = [];
+	let badHttpStatusCode: number | undefined;
 
 	/**
-	 * 解析带七牛清单网关签名的视频源链接。
+	 * 解析带清单网关签名的视频源链接。
 	 * @param source - 播放器当前加载的清单地址。
 	 * @returns 素材 ID 与过期时间戳，非网关签名清单返回 undefined。
 	 */
@@ -317,35 +324,95 @@
 	};
 
 	/**
-	 * 播放链接过期或即将过期时，重新获取视频信息并换取新的签名清单，加载后恢复之前的播放位置。
-	 * @param force - 是否忽略本地过期时间窗口强制刷新？
+	 * 判断 Shaka 报告的错误是否为资源返回 HTTP 403。
+	 * @param error - Shaka 错误信息。
+	 * @returns 资源是否拒绝了请求？
+	 */
+	const isForbiddenPlaybackError = (error: unknown) => {
+		const detail = error as { code?: number; data?: unknown[] } | null;
+		return detail?.code === badHttpStatusCode && detail?.data?.[1] === 403;
+	};
+
+	const stopSourceRefresh = () => {
+		playbackError.value = true;
+		splash.value = false;
+		waiting.value = false;
+		playing.value = false;
+		video.value?.pause();
+	};
+
+	/**
+	 * 为当前分 P 换取签名清单，加载后恢复之前的播放位置。
+	 * @param force - 是否因分片或清单返回 403 强制刷新？
 	 */
 	const refreshExpiredSource = async (force = false) => {
+		if (refreshing) {
+			refreshing.forced ||= force;
+			return;
+		}
 		const signed = parseSignedManifestSource(loadedSource);
-		if (!signed || !force && signed.expires > Date.now() / 1000 + 30 || refreshing || !player.value || !video.value) return;
-		refreshing = true;
+		if (!signed || !force && signed.expires > Date.now() / 1000 + 30 || playbackError.value || !player.value || !video.value) return;
+		const currentRefresh = { controller: new AbortController(), forced: force };
+		const { signal } = currentRefresh.controller;
+		refreshing = currentRefresh;
+		const assetId = props.assetId ?? signed.assetId;
 		const element = video.value;
 		const instance = player.value;
+		const videoId = props.videoId;
 		const position = element.currentTime;
-		const resume = !element.paused;
+		const resume = playing.value || !element.paused;
+
 		try {
-			const detail = await api.video.getVideoByKvid({ videoId: props.videoId });
-			const updated = detail.video?.videoPart.find(item => parseSignedManifestSource(item.link)?.assetId === signed.assetId);
-			if (!updated || instance !== player.value || updated.link === loadedSource) return;
-			loadedSource = updated.link;
-			await instance.load(updated.link, position);
-			if (resume) await element.play();
-		} catch (error) {
-			console.error("Playback link refresh failed:", error);
+			for (let attempt = 0; attempt < SOURCE_REFRESH_BACKOFF_MS.length && !signal.aborted; attempt++) {
+				const since = Date.now() - SOURCE_REFRESH_WINDOW_MS;
+				refreshAttempts = refreshAttempts.filter(attempt => attempt > since);
+				const backoff = SOURCE_REFRESH_BACKOFF_MS[refreshAttempts.length];
+				if (backoff === undefined) {
+					stopSourceRefresh();
+					return;
+				}
+
+				await delay(backoff);
+				if (signal.aborted) return;
+				refreshAttempts.push(Date.now());
+
+				try {
+					const link = await api.video.refreshVideoAssetLink(assetId, videoId, signal);
+					if (signal.aborted) return;
+					loadedSource = link;
+					await instance.load(link, position);
+				} catch (error) {
+					if (signal.aborted) return;
+					console.error("Playback link refresh failed:", error);
+					const response = error as { statusCode?: number } | null;
+					if (response?.statusCode === 403) {
+						stopSourceRefresh();
+						return;
+					}
+					if (!currentRefresh.forced && !isForbiddenPlaybackError(error)) return;
+					continue;
+				}
+
+				if (resume && !signal.aborted)
+					await element.play().catch(error => console.error("Failed to resume playback:", error));
+				return;
+			}
+
+			if (!signal.aborted) stopSourceRefresh();
 		} finally {
-			refreshing = false;
+			if (refreshing === currentRefresh) refreshing = undefined;
 		}
 	};
 
 	// 切换分 P 时不重新挂载播放器，直接原地加载新的视频源。
 	watch(() => props.src, async src => {
-		if (!player.value || !video.value || !src || src === loadedSource) return;
+		if (!src || src === loadedSource) return;
+		refreshing?.controller.abort();
+		refreshing = undefined;
+		refreshAttempts = [];
+		playbackError.value = false;
 		loadedSource = src;
+		if (!player.value || !video.value) return;
 		waiting.value = true;
 		const resume = playing.value || !video.value.paused;
 		currentTime.value = 0;
@@ -353,8 +420,10 @@
 			await player.value.load(src);
 			if (resume) await video.value.play();
 		} catch (error) {
-			await refreshExpiredSource(true);
-			console.error("ERROR", "Failed to load the video:", error);
+			if (isForbiddenPlaybackError(error) && src === loadedSource)
+				await refreshExpiredSource(true);
+			else
+				console.error("ERROR", "Failed to load the video:", error);
 		}
 	});
 
@@ -364,6 +433,7 @@
 
 		if (environment.client) {
 			const shaka = (await import("shaka-player")).default; // 由于 Shaka Player 无法在服务端下渲染，因此必须动态导入。
+			badHttpStatusCode = shaka.util.Error.Code.BAD_HTTP_STATUS;
 			player.value = new shaka.Player();
 			player.value.attach(video.value);
 			const eventManager = new shaka.util.EventManager();
@@ -420,7 +490,7 @@
 			 */
 			eventManager.listen(video.value, "play", () => void refreshExpiredSource(false));
 			eventManager.listen(player.value, "error", e => {
-				if (e.detail.code === shaka.util.Error.Code.BAD_HTTP_STATUS && e.detail.data[1] === 403)
+				if (isForbiddenPlaybackError(e.detail))
 					void refreshExpiredSource(true);
 				else
 					console.error("Error Code:", e.detail.code, "Object:", e.detail);
@@ -429,8 +499,9 @@
 			/**
 			 * 加载视频。
 			 */
+			const initialSource = loadedSource;
 			try {
-				await player.value.load(loadedSource);
+				await player.value.load(initialSource);
 				if (!autoQuality.value)
 					for (let id = 0; id < tracks.value.length; id++)
 						if (tracks.value[id].height === playerConfig.quality.preferred) {
@@ -438,13 +509,16 @@
 							break;
 						}
 			} catch (error) {
-				await refreshExpiredSource(true);
-				console.error("ERROR", "Failed to load the video:", error);
+				if (isForbiddenPlaybackError(error) && initialSource === loadedSource)
+					await refreshExpiredSource(true);
+				else
+					console.error("ERROR", "Failed to load the video:", error);
 			}
 		}
 	});
 
 	onBeforeUnmount(async () => {
+		refreshing?.controller.abort();
 		clearInterval(qualitySwitchIntervalId);
 		if (player.value) {
 			await player.value.destroy();
@@ -939,7 +1013,8 @@
 						:style="{ opacity: settings.danmaku.opacity }"
 					/>
 					<PlayerVideoSplash v-model="splash" />
-					<div v-if="splash || waiting || qualitySwitching" class="waiting">
+					<div v-if="playbackError" class="playback-error" role="alert">{{ t("player.error.loadMedia") }}</div>
+					<div v-else-if="splash || waiting || qualitySwitching" class="waiting">
 						<ProgressRing />
 					</div>
 					<PlayerVideoAbout v-model="showAboutPlayer" :playing />
@@ -1121,9 +1196,14 @@
 				inset: 0;
 			}
 
-			.waiting {
+			.waiting,
+			.playback-error {
 				@include flex-center;
 				pointer-events: none;
+			}
+
+			.playback-error {
+				color: white;
 			}
 		}
 	}

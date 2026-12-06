@@ -92,7 +92,7 @@
 			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
 			const hasPlayablePart = videoData?.videoPart?.some(part => part.link);
-			if (videoData?.title && hasPlayablePart)
+			if (videoData?.title && (hasPlayablePart || isBlockedByUploader.value))
 				videoDetails.value = {
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
@@ -158,9 +158,10 @@
 
 		<div class="player-container">
 			<PlayerVideo
-				v-if="videoSource !== undefined"
+				v-if="videoSource"
 				:videoId="videoDetails?.videoId ?? 0"
 				:partId="danmakuPartId"
+				:assetId="videoPartData?.assetId"
 				:src="videoSource"
 				:transcodingHeights
 				:parts="videoParts"

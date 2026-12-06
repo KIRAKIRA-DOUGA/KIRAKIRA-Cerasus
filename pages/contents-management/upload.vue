@@ -309,7 +309,7 @@
 							:totalPartCount="video.totalPartCount"
 							:partStatuses="video.partStatuses"
 							:pendingPartCount="video.pendingPartCount"
-							:duration="new Duration(0, video.duration ?? 0)"
+							:duration="durationFromMs(video.duration)"
 							@deleted="removeVideo"
 						/>
 					</div>

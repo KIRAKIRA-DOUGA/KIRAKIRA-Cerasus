@@ -12,6 +12,8 @@ export type VideoPartDto = {
 	videoPartTitle: string;
 	/** 视频直链 */
 	link: string;
+	/** R2 视频素材 ID。 */
+	assetId?: string;
 	/** 正在转码中、尚不可播放的分辨率档位。 */
 	pendingTiers?: VideoTierName[];
 };
@@ -31,7 +33,7 @@ export type UploadVideoRequestDto = {
 	image: string;
 	/** 创作者 UID */
 	uploaderId: number;
-	/** 视频时长，单位 ms */
+	/** 视频时长（毫秒） */
 	duration: number;
 	/** 视频描述 */
 	description?: string;
@@ -118,7 +120,7 @@ export type ThumbVideoResponseDto = {
 		uploaderNickname?: string;
 		/** 创作者 UID */
 		uploaderId?: number;
-		/** 视频时长，单位 ms */
+		/** 视频时长（毫秒） */
 		duration?: number;
 		/** 视频描述 */
 		description?: string;
@@ -184,7 +186,7 @@ type VideoInfo = {
 	uploaderId?: number;
 	/** 视频作者信息 */
 	uploaderInfo?: UploaderInfoDto;
-	/** 视频时长，单位 ms */
+	/** 视频时长（毫秒） */
 	duration?: number;
 	/** 视频描述 */
 	description?: string;
@@ -236,8 +238,6 @@ export type UploaderGetVideoByKvidResponseDto = {
 	video?: Omit<VideoInfo, "videoPart"> & {
 		/** 视频分 P 数据，创作者可见待审核分 P 及素材标识 */
 		videoPart: (VideoPartDto & {
-			/** R2 视频素材标识 */
-			assetId?: string;
 			/** 该分 P 是否待审核？ */
 			pendingReview?: boolean;
 		})[];
@@ -298,7 +298,7 @@ export type SelfVideoItemDto = {
 	watchedCount?: number;
 	/** 创作者 UID */
 	uploaderId?: number;
-	/** 视频时长，单位 ms */
+	/** 视频时长（毫秒） */
 	duration?: number;
 	/** 视频描述 */
 	description?: string;
@@ -351,6 +351,10 @@ export type GetSelfVideosResponseDto = {
  * 申请视频或封面素材上传凭证的请求响应
  */
 export type VideoAssetUploadResponseDto = {
+	/** 上传会话失效或超过未完成会话上限时的错误码。 */
+	code?: "upload_session_expired" | "upload_limit_exceeded";
+	/** 续传时 R2 已收到的分片。 */
+	uploadedParts?: VideoAssetUploadPartDto[];
 	/** 是否成功获取上传方式 */
 	success: boolean;
 	/** 视频使用 R2，封面继续使用 COS */
@@ -402,15 +406,15 @@ export type VideoAssetUploadPartDto = {
 };
 
 /**
- * 获取一个 R2 分片上传链接的结果
+ * 批量获取 R2 分片上传链接的结果
  */
 export type VideoAssetUploadPartResponseDto = {
 	/** 是否成功签发上传链接 */
 	success: boolean;
 	/** 失败原因 */
 	message?: string;
-	/** 当前分片的短期上传地址 */
-	uploadUrl?: string;
+	/** 从分片编号到短期上传地址的映射。 */
+	uploadUrls?: Record<number, string>;
 };
 
 /**
@@ -442,6 +446,8 @@ export type CompleteVideoAssetRequestDto = CompleteR2VideoAssetRequestDto | Comp
  * 确认 COS 素材上传完成的响应
  */
 export type CompleteVideoAssetResponseDto = {
+	/** R2 视频上传确认是否发生可重试的服务端错误。 */
+	code?: "upload_confirmation_retryable";
 	/** 请求是否成功 */
 	success: boolean;
 	/** 附加的文本消息 */

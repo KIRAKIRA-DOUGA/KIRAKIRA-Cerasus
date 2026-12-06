@@ -8,6 +8,9 @@ import type {
 
 const DEFAULT_PART_CONCURRENCY = 3;
 const MAX_PART_RETRIES = 3;
+const PART_SIGNING_BATCH_SIZE = 32;
+const UPLOAD_SESSIONS_KEY = "kirakira:r2-video-upload-sessions";
+const UPLOAD_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const PART_ETAG_PATTERN = /^[a-f0-9]{32}$/i;
 
 /**
@@ -27,6 +30,8 @@ export type UploadState =
 export type VideoUploadErrorCode =
 	| "auth_expired"
 	| "request_failed"
+	| "upload_session_expired"
+	| "upload_limit_exceeded"
 	| "url_expired"
 	| "http_error"
 	| "missing_etag"
@@ -34,7 +39,8 @@ export type VideoUploadErrorCode =
 	| "aborted"
 	| "verification_failed"
 	| "not_queued"
-	| "complete_failed";
+	| "complete_failed"
+	| "upload_confirmation_retryable";
 
 /**
  * R2 视频上传异常。
@@ -73,6 +79,8 @@ export type R2VideoUploadTarget = {
 	partCount: number;
 	/** 续传时后端是否确认原片已完成上传？ */
 	uploaded?: boolean;
+	/** R2 当前会话已收到的分片。 */
+	uploadedParts?: VideoAssetUploadPartDto[];
 };
 
 /**
@@ -91,8 +99,6 @@ export type R2UploadResult = {
 export type R2MultipartUploadOptions = {
 	/** 已上传完成的分片 ETag 映射（用于断点续传跳过已完成分片）。 */
 	completedParts?: ReadonlyMap<number, string>;
-	/** 单个分片上传成功后的回调，用于记录已完成分片。 */
-	onPartUploaded?: (part: VideoAssetUploadPartDto) => void;
 	/** 同时上传的分片并发数，默认 3。 */
 	concurrency?: number;
 	/** 单个分片遇到临时错误时的最大重试次数，默认 3。 */
@@ -108,6 +114,81 @@ export type R2UploadTask = {
 	/** 中止当前所有在途分片上传请求。 */
 	abort: () => void;
 };
+
+type StoredUploadSession = Pick<R2VideoUploadTarget, "assetId" | "uploadId"> & { expiresAt: number };
+
+/**
+ * 计算跨页面刷新使用的文件指纹。
+ * @param file - 本地待上传的视频文件。
+ * @returns 文件名、大小和修改时间组成的指纹。
+ */
+function uploadFingerprint(file: File): string {
+	return JSON.stringify([file.name, file.size, file.lastModified]);
+}
+
+/**
+ * 读取当前仍有效的本地上传记录。
+ * @returns 从文件指纹到续传会话的映射。
+ */
+function readR2UploadSessions(): Record<string, StoredUploadSession> {
+	try {
+		const data = JSON.parse(localStorage.getItem(UPLOAD_SESSIONS_KEY) ?? "{}") as Record<string, StoredUploadSession>;
+		const now = Date.now();
+		return Object.fromEntries(Object.entries(data).filter(([, session]) =>
+			typeof session?.assetId === "string" && typeof session.uploadId === "string" && session.expiresAt > now,
+		));
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * 保存本地续传记录，存储无法访问时允许继续上传。
+ * @param sessions - 从文件指纹到续传会话的映射。
+ */
+function writeR2UploadSessions(sessions: Record<string, StoredUploadSession>): void {
+	try {
+		localStorage.setItem(UPLOAD_SESSIONS_KEY, JSON.stringify(sessions));
+	} catch {
+		// 存储被禁用时，当前页面仍可使用内存中的会话。
+	}
+}
+
+/**
+ * 获取当前文件可以复用的本地续传记录。
+ * @param file - 本地待上传的视频文件。
+ * @returns 未过期的会话记录。
+ */
+export function getR2UploadSession(file: File): StoredUploadSession | undefined {
+	return readR2UploadSessions()[uploadFingerprint(file)];
+}
+
+/**
+ * 记住可跨页面刷新的会话，续传沿用会话原有的过期时间。
+ * @param file - 本地待上传的视频文件。
+ * @param session - 后端签发的会话标识。
+ */
+export function saveR2UploadSession(file: File, { assetId, uploadId }: Pick<R2VideoUploadTarget, "assetId" | "uploadId">): void {
+	const sessions = readR2UploadSessions();
+	const fingerprint = uploadFingerprint(file);
+	const existing = sessions[fingerprint];
+	if (existing?.assetId === assetId && existing.uploadId === uploadId) return;
+	sessions[fingerprint] = { assetId, uploadId, expiresAt: Date.now() + UPLOAD_SESSION_TTL_MS };
+	writeR2UploadSessions(sessions);
+}
+
+/**
+ * 清除已经确认或失效的会话记录。
+ * @param file - 本地待上传的视频文件。
+ * @param assetId - 要清除的素材标识。
+ */
+export function clearR2UploadSession(file: File, assetId: string): void {
+	const sessions = readR2UploadSessions();
+	const fingerprint = uploadFingerprint(file);
+	if (sessions[fingerprint]?.assetId !== assetId) return;
+	delete sessions[fingerprint];
+	writeR2UploadSessions(sessions);
+}
 
 /**
  * 从请求异常对象中提取 HTTP 状态码。
@@ -167,7 +248,8 @@ function normalizeEtag(raw: string | null | undefined): string | undefined {
 function isRetryablePartError(error: unknown): boolean {
 	if (!(error instanceof VideoUploadError)) return false;
 	if (error.code === "network_error" || error.code === "url_expired") return true;
-	return error.code === "http_error" && (error.status === 408 || error.status === 429 || error.status !== undefined && error.status >= 500);
+	return (error.code === "http_error" || error.code === "request_failed") &&
+		(error.status === 408 || error.status === 429 || error.status !== undefined && error.status >= 500);
 }
 
 /**
@@ -203,7 +285,8 @@ export async function requestR2VideoUploadTarget(size: number, previousAssetId?:
 
 	if (!result?.success) {
 		const message = result?.message || "Failed to request video upload target";
-		throw new VideoUploadError(isAuthExpiredMessage(message) ? "auth_expired" : "request_failed", message);
+		const code = result?.code ?? (isAuthExpiredMessage(message) ? "auth_expired" : "request_failed");
+		throw new VideoUploadError(code, message);
 	}
 
 	if (result.uploaded === true) {
@@ -242,23 +325,31 @@ export async function requestR2VideoUploadTarget(size: number, previousAssetId?:
 		key: result.key,
 		partSize: result.partSize,
 		partCount: result.partCount,
+		uploadedParts: result.uploadedParts,
 	};
 }
 
 /**
- * 为指定分片编号向后端请求短期 R2 预签名 PUT URL。
+ * 为一批分片向后端请求短期 R2 预签名 PUT URL。
  * @param assetId - R2 视频素材 ID。
  * @param uploadId - 本次上传代次 ID。
- * @param partNumber - 从 1 开始的分片编号。
- * @returns 该分片的短期预签名上传 URL。
+ * @param partNumbers - 从 1 开始的分片编号。
+ * @param signal - 用于取消当前上传任务的信号。
+ * @returns 从分片编号到短期预签名上传 URL 的映射。
  */
-export async function requestR2VideoPartUploadUrl(assetId: string, uploadId: string, partNumber: number): Promise<string> {
+async function requestR2VideoPartUploadUrls(
+	assetId: string,
+	uploadId: string,
+	partNumbers: number[],
+	signal: AbortSignal,
+): Promise<Record<number, string>> {
 	let result: VideoAssetUploadPartResponseDto;
 	try {
 		result = await $fetch<VideoAssetUploadPartResponseDto>(`${environment.backendUri}video/asset/${assetId}/part`, {
 			method: "POST",
 			credentials: "include",
-			body: { uploadId, partNumber },
+			body: { uploadId, partNumbers },
+			signal,
 		});
 	} catch (error) {
 		const status = getFetchErrorStatus(error);
@@ -270,12 +361,13 @@ export async function requestR2VideoPartUploadUrl(assetId: string, uploadId: str
 		throw new VideoUploadError("request_failed", message, status);
 	}
 
-	if (!result?.success || typeof result.uploadUrl !== "string" || !result.uploadUrl) {
+	const uploadUrls = result?.uploadUrls;
+	if (!result?.success || !uploadUrls || partNumbers.some(partNumber => typeof uploadUrls[partNumber] !== "string" || !uploadUrls[partNumber])) {
 		const message = result?.message || "Failed to sign R2 part upload URL";
 		throw new VideoUploadError(isAuthExpiredMessage(message) ? "auth_expired" : "request_failed", message);
 	}
 
-	return result.uploadUrl;
+	return uploadUrls;
 }
 
 /**
@@ -379,6 +471,7 @@ export function startR2VideoUpload(
 	const partLoaded = new Array<number>(target.partCount).fill(0);
 	const completedParts = new Map<number, string>();
 	const activeXhrs = new Set<XMLHttpRequest>();
+	const signController = new AbortController();
 	let aborted = false;
 	let fatalError: Error | undefined;
 	let rejectProcess: ((reason?: unknown) => void) | undefined;
@@ -431,19 +524,34 @@ export function startR2VideoUpload(
 
 		let nextQueueIndex = 0;
 
-		const uploadSinglePart = async (partNumber: number) => {
+		const signedBatches = new Map<number, Promise<Record<number, string>>>();
+
+		const uploadSinglePart = async (queueIndex: number) => {
+			const partNumber = pendingPartNumbers[queueIndex];
+			const batchStart = Math.floor(queueIndex / PART_SIGNING_BATCH_SIZE) * PART_SIGNING_BATCH_SIZE;
 			const start = (partNumber - 1) * target.partSize;
 			const end = Math.min(file.size, start + target.partSize);
 			const chunk = file.slice(start, end);
 
 			for (let attempt = 0; attempt <= maxPartRetries; attempt++) {
 				if (aborted || fatalError) return;
+				let batch = signedBatches.get(batchStart);
+				if (!batch) {
+					const partNumbers = pendingPartNumbers.slice(batchStart, batchStart + PART_SIGNING_BATCH_SIZE);
+					batch = requestR2VideoPartUploadUrls(target.assetId, target.uploadId, partNumbers, signController.signal)
+						.catch((error: unknown) => {
+							signedBatches.delete(batchStart);
+							throw error;
+						});
+					signedBatches.set(batchStart, batch);
+				}
+
 				try {
-					const uploadUrl = await requestR2VideoPartUploadUrl(target.assetId, target.uploadId, partNumber);
+					const uploadUrls = await batch;
 					if (aborted || fatalError) return;
 
 					const etag = await uploadR2PartBlob(
-						uploadUrl,
+						uploadUrls[partNumber],
 						chunk,
 						loaded => {
 							if (!aborted && !fatalError) {
@@ -458,16 +566,18 @@ export function startR2VideoUpload(
 					partLoaded[partNumber - 1] = chunk.size;
 					emitProgress();
 					completedParts.set(partNumber, etag);
-					options?.onPartUploaded?.({ partNumber, etag });
 					return;
 				} catch (error) {
 					if (aborted || fatalError) return;
 					if (attempt < maxPartRetries && isRetryablePartError(error)) {
+						if (error instanceof VideoUploadError && error.code === "url_expired" && signedBatches.get(batchStart) === batch)
+							signedBatches.delete(batchStart);
 						partLoaded[partNumber - 1] = 0;
 						emitProgress();
 						continue;
 					}
 					fatalError = error instanceof Error ? error : new VideoUploadError("http_error", "Failed to upload video part");
+					signController.abort();
 					abortAllXhrs();
 					return;
 				}
@@ -478,7 +588,7 @@ export function startR2VideoUpload(
 			while (!aborted && !fatalError) {
 				const currentIndex = nextQueueIndex++;
 				if (currentIndex >= pendingPartNumbers.length) return;
-				await uploadSinglePart(pendingPartNumbers[currentIndex]);
+				await uploadSinglePart(currentIndex);
 			}
 		};
 
@@ -505,6 +615,7 @@ export function startR2VideoUpload(
 		abort() {
 			if (aborted) return;
 			aborted = true;
+			signController.abort();
 			abortAllXhrs();
 			rejectProcess?.(new VideoUploadError("aborted", "R2 multipart upload aborted"));
 		},
@@ -548,6 +659,8 @@ export async function completeR2VideoUpload(
 		const message = result?.message || "Failed to complete R2 video upload";
 		if (isAuthExpiredMessage(message))
 			throw new VideoUploadError("auth_expired", message);
+		if (result?.code === "upload_confirmation_retryable")
+			throw new VideoUploadError(result.code, message);
 		if (/ETag|大小|校验|分片/i.test(message))
 			throw new VideoUploadError("verification_failed", message);
 		throw new VideoUploadError("complete_failed", message);

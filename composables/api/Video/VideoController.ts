@@ -55,6 +55,24 @@ export const getVideoByKvid = async (getVideoByKvidRequest: GetVideoByKvidReques
 };
 
 /**
+ * 通过后端请求单个视频素材的新签名清单地址。
+ * @param assetId - 视频素材 ID。
+ * @param videoId - 所属稿件的 KVID。
+ * @param signal - 播放源更换时用于取消请求的信号。
+ * @returns 新的签名清单地址。
+ */
+export async function refreshVideoAssetLink(assetId: string, videoId: number, signal?: AbortSignal): Promise<string> {
+	const { link } = await $fetch<{ link: string }>(`${VIDEO_API_URI}/asset/${encodeURIComponent(assetId)}/refresh`, {
+		query: { videoId },
+		credentials: "include",
+		retry: 0,
+		timeout: 10_000,
+		signal,
+	});
+	return link;
+}
+
+/**
  * 视频发布者根据 kvid 获取视频详细信息
  * @param uploaderGetVideoByKvidRequest - 从视频 ID 获取视频的请求参数
  * @param headerCookie - 从客户端发起 SSR 请求时传递的 Header 中的 Cookie 部分，在 SSR 时将其转交给后端 API

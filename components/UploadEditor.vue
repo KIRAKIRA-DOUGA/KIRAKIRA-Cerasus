@@ -5,7 +5,17 @@
 <script setup lang="ts">
 	import { type JSONContent } from "@tiptap/vue-3";
 	import { completeUploadTarget, getUploadTarget, startCosUpload } from "../composables/api/Video/CosUpload";
-	import { type UploadState, VideoUploadError, completeR2VideoUpload, requestR2VideoUploadTarget, startR2VideoUpload } from "../composables/api/Video/R2Upload";
+	import {
+		type UploadState,
+		VideoUploadError,
+		clearR2UploadSession,
+		completeR2VideoUpload,
+		getR2UploadSession,
+		requestR2VideoUploadTarget,
+		saveR2UploadSession,
+		startR2VideoUpload,
+	} from "../composables/api/Video/R2Upload";
+	import type { VideoAssetUploadPartDto } from "../composables/api/Video/VideoControllerDto";
 
 	const { t } = useI18n();
 
@@ -57,18 +67,8 @@
 		assetId?: string;
 		/** 本次 R2 上传代次 ID。 */
 		uploadId?: string;
-		/** R2 原片对象键。 */
-		sourceKey?: string;
-		/** 原始视频文件名。 */
-		fileName?: string;
-		/** 原始视频字节大小。 */
-		fileSize?: number;
-		/** R2 分片上传的单片标准字节数。 */
-		partSize?: number;
-		/** R2 分片上传的总分片数。 */
-		partCount?: number;
-		/** 已上传完成的分片 ETag 映射（键为从 1 开始的分片编号）。 */
-		uploadedParts?: Record<number, string>;
+		/** 已传完、可直接重试上传确认的完整分片清单。 */
+		uploadedParts?: VideoAssetUploadPartDto[];
 		/** 上次失败后是否允许复用原素材会话续传剩余分片？ */
 		canResume?: boolean;
 		/** 上传或确认失败时的错误提示文本。 */
@@ -237,8 +237,6 @@
 			title: file.name,
 			state: "idle",
 			progress: 0,
-			fileName: file.name,
-			fileSize: file.size,
 		});
 	}
 
@@ -274,6 +272,7 @@
 				case "verification_failed": return t("toast.upload_verification_failed");
 				case "network_error": return t("toast.upload_network_error");
 				case "auth_expired": return t("toast.upload_must_logged_in");
+				case "upload_limit_exceeded": return t("toast.upload_limit_exceeded");
 				case "not_queued": return t("toast.upload_not_queued");
 				default: return t("toast.upload_failed");
 			}
@@ -295,117 +294,85 @@
 			return;
 		}
 
-		const resuming = Boolean(part.canResume && part.assetId);
-		if (!resuming) {
-			part.assetId = undefined;
-			part.uploadId = undefined;
-			part.sourceKey = undefined;
-			part.partSize = undefined;
-			part.partCount = undefined;
-			part.uploadedParts = undefined;
-			part.canResume = false;
-			part.progress = 0;
-		}
 		part.preparing = true;
 		part.state = "requesting";
 		part.result = undefined;
 		part.errorMessage = undefined;
-		part.fileName = file.name;
-		part.fileSize = file.size;
+
+		const finish = (assetId: string) => {
+			clearR2UploadSession(file, assetId);
+			if (part.removed || disposed) return;
+			part.progress = 100;
+			part.canResume = false;
+			part.uploadedParts = undefined;
+			part.result = { assetId };
+			part.state = "queued";
+			if (uploadComplete.value)
+				useToast(t("toast.uploaded_transcoding"), "success");
+		};
+
+		const confirmPart = async (assetId: string, uploadId: string, uploadedParts: VideoAssetUploadPartDto[]) => {
+			part.progress = 100;
+			part.state = "confirming";
+			part.uploadedParts = uploadedParts;
+			await completeR2VideoUpload(assetId, { uploadId, size: file.size, parts: uploadedParts });
+			finish(assetId);
+		};
 
 		try {
+			if (part.canResume && part.assetId && part.uploadId && part.uploadedParts) {
+				await confirmPart(part.assetId, part.uploadId, part.uploadedParts);
+				return;
+			}
+
+			part.progress = 0;
+			const previousAssetId = (part.canResume ? part.assetId : undefined) ?? getR2UploadSession(file)?.assetId;
+			part.assetId = previousAssetId;
 			const requestTarget = async () => {
-				if (!resuming || !part.assetId) return await requestR2VideoUploadTarget(file.size);
 				try {
-					return await requestR2VideoUploadTarget(file.size, part.assetId);
-				} catch (resumeError) {
-					if (resumeError instanceof VideoUploadError && resumeError.code === "request_failed") {
-						part.assetId = undefined;
-						part.uploadId = undefined;
-						part.sourceKey = undefined;
-						part.partSize = undefined;
-						part.partCount = undefined;
-						part.uploadedParts = undefined;
-						part.canResume = false;
-						part.progress = 0;
-						return await requestR2VideoUploadTarget(file.size);
-					}
-					throw resumeError;
+					return await requestR2VideoUploadTarget(file.size, previousAssetId);
+				} catch (error) {
+					if (!previousAssetId || !(error instanceof VideoUploadError) || error.code !== "upload_session_expired")
+						throw error;
+
+					clearR2UploadSession(file, previousAssetId);
+					part.assetId = undefined;
+					part.uploadId = undefined;
+					if (part.removed || disposed) throw error;
+					return await requestR2VideoUploadTarget(file.size);
 				}
 			};
-			const target = await requestTarget();
 
+			const target = await requestTarget();
+			if (target.uploaded) {
+				finish(target.assetId);
+				return;
+			}
+
+			saveR2UploadSession(file, target);
 			if (part.removed || disposed) return;
 			part.assetId = target.assetId;
 			part.uploadId = target.uploadId;
-			part.sourceKey = target.key;
-			part.partSize = target.partSize;
-			part.partCount = target.partCount;
 
-			if (target.uploaded) {
-				part.progress = 100;
-				part.canResume = false;
-				part.result = { assetId: target.assetId };
-				part.state = "queued";
-				if (uploadComplete.value)
-					useToast(t("toast.uploaded_transcoding"), "success");
-				return;
-			}
-
-			const completedParts = new Map<number, string>();
-			if (part.uploadedParts)
-				for (const [partNumberText, partEtag] of Object.entries(part.uploadedParts)) {
-					const partNumber = Number(partNumberText);
-					if (Number.isSafeInteger(partNumber) && partEtag)
-						completedParts.set(partNumber, partEtag);
-				}
-
+			const completedParts = new Map(target.uploadedParts?.map(({ partNumber, etag }) => [partNumber, etag]));
 			part.state = "uploading";
-			const upload = startR2VideoUpload(
-				target,
-				file,
-				percent => {
-					if (!part.removed && !disposed) part.progress = percent;
-				},
-				{
-					completedParts,
-					onPartUploaded: uploaded => {
-						if (!part.removed && !disposed)
-							part.uploadedParts = { ...part.uploadedParts, [uploaded.partNumber]: uploaded.etag };
-					},
-				},
-			);
+			const upload = startR2VideoUpload(target, file, percent => {
+				if (!part.removed && !disposed) part.progress = percent;
+			}, { completedParts });
 			part.uploader = markRaw(upload);
-			if (part.removed || disposed) {
-				upload.abort();
-				return;
-			}
 
-			const { parts: uploadedParts, size } = await upload.process;
+			const { parts: uploadedParts } = await upload.process;
 			part.uploader = undefined;
 			if (part.removed || disposed) return;
-			part.fileSize = size;
-			part.progress = 100;
-
-			part.state = "confirming";
-			await completeR2VideoUpload(target.assetId, {
-				uploadId: target.uploadId,
-				size,
-				parts: uploadedParts,
-			});
-			if (part.removed || disposed) return;
-
-			part.canResume = false;
-			part.result = { assetId: target.assetId };
-			part.state = "queued";
-			// 队列按顺序上传，最后一个完成的分 P 只会触发一次全员入队提示；之后追加的分 P 再次全部就绪时会再次提示。
-			if (uploadComplete.value)
-				useToast(t("toast.uploaded_transcoding"), "success");
+			await confirmPart(target.assetId, target.uploadId, uploadedParts);
 		} catch (error) {
 			part.uploader = undefined;
-			const stageBeforeFailure = part.state;
-			const resumableError = error instanceof VideoUploadError && (error.code === "network_error" || error.code === "url_expired" || error.code === "http_error");
-			part.canResume = Boolean(part.assetId && stageBeforeFailure !== "confirming" && resumableError);
+			const resumableError = error instanceof VideoUploadError && (
+				error.code === "network_error" || error.code === "url_expired" || error.code === "upload_confirmation_retryable" ||
+				error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500
+			);
+			part.canResume = Boolean(part.assetId && resumableError);
+			if (!part.canResume) part.uploadedParts = undefined;
 			if (!part.removed && !disposed) {
 				const message = getUploadErrorMessage(error);
 				part.state = "failed";
@@ -443,15 +410,7 @@
 	 */
 	function retryPart(part: UploadPart) {
 		if (part.state !== "failed") return;
-		if (!part.canResume) {
-			part.assetId = undefined;
-			part.uploadId = undefined;
-			part.sourceKey = undefined;
-			part.partSize = undefined;
-			part.partCount = undefined;
-			part.uploadedParts = undefined;
-			part.progress = 0;
-		}
+		if (!part.canResume) part.progress = 0;
 		part.result = undefined;
 		part.errorMessage = undefined;
 		part.state = "idle";
@@ -585,6 +544,37 @@
 	}
 
 	/**
+	 * 读取本地视频的元数据时长。
+	 * @param file - 对应分 P 的本地文件。
+	 * @returns 毫秒时长，浏览器无法读取元数据时返回 1000。
+	 */
+	function readVideoDurationMs(file?: File): Promise<number> {
+		if (!file) return Promise.resolve(1000);
+		const video = document.createElement("video");
+		const source = URL.createObjectURL(file);
+		video.preload = "metadata";
+
+		return new Promise(resolve => {
+			const timeout = setTimeout(() => finish(), 5000);
+
+			function finish() {
+				clearTimeout(timeout);
+				const seconds = video.duration;
+				video.onloadedmetadata = null;
+				video.onerror = null;
+				video.removeAttribute("src");
+				video.load();
+				URL.revokeObjectURL(source);
+				resolve(Number.isFinite(seconds) && seconds > 0 ? Math.max(1, Math.round(seconds * 1000)) : 1000);
+			}
+
+			video.onloadedmetadata = finish;
+			video.onerror = finish;
+			video.src = source;
+		});
+	}
+
+	/**
 	 * 提交视频（确认投稿）
 	 */
 	async function commitVideo() {
@@ -616,8 +606,9 @@
 			return;
 		}
 
+		const submittedParts = [...parts.value];
 		const videoPart: UploadVideoRequestDto["videoPart"] = [];
-		for (const [index, part] of parts.value.entries()) {
+		for (const [index, part] of submittedParts.entries()) {
 			const assetId = part.result && "assetId" in part.result ? part.result.assetId : part.assetId;
 			if (!assetId) {
 				useToast(t("toast.upload_not_completed"), "error");
@@ -630,12 +621,11 @@
 			});
 		}
 
-		const uploadVideoRequest: UploadVideoRequestDto = {
+		const uploadVideoRequest: Omit<UploadVideoRequestDto, "duration"> = {
 			videoPart,
 			title: title.value,
 			image: isNetworkImage.value ? thumbnailUrl.value : "default", // 没上传封面时使用后端默认封面 // TODO: 自动获取视频截图作为封面
 			uploaderId: uid,
-			duration: 300, // TODO: 视频时长
 			description: description.value,
 			videoCategory: category.value,
 			copyright: copyright.value,
@@ -648,7 +638,9 @@
 		isCommitButtonLoading.value = true;
 		// 请求异常不代表投稿未落库：网络超时或网关错误可能发生在服务端写入成功之后；COS 素材由后端幂等绑定，允许用户重试并取得同一个 KVID。
 		try {
-			const commitVideoResult = await api.video.commitVideo(uploadVideoRequest);
+			const durations = await Promise.all(submittedParts.map(part => readVideoDurationMs(part.file)));
+			const duration = durations.reduce((total, duration) => total + duration, 0);
+			const commitVideoResult = await api.video.commitVideo({ ...uploadVideoRequest, duration });
 			const videoId = commitVideoResult?.videoId;
 			if (!commitVideoResult?.success || !videoId) {
 				useToast(t("toast.upload_failed"), "error");
@@ -656,6 +648,10 @@
 				return;
 			}
 			submittedVideoId.value = videoId;
+			for (const [index, part] of submittedParts.entries()) {
+				const assetId = videoPart[index].assetId;
+				if (part.file && assetId) clearR2UploadSession(part.file, assetId);
+			}
 			try {
 				console.info("INFO", `视频投稿成功, KVID: ${videoId}`);
 				showConfetti(); // 显示五彩纸屑。

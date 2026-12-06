@@ -177,7 +177,7 @@
 					:image="deleteVideoInfo.image"
 					:date="new Date(deleteVideoInfo.uploadDate || 0)"
 					:watchedCount="deleteVideoInfo.watchedCount"
-					:duration="new Duration(0, deleteVideoInfo.duration ?? 0)"
+					:duration="durationFromMs(deleteVideoInfo.duration)"
 					:blank="true"
 				>{{ deleteVideoInfo.title }}</ThumbVideo>
 			</div>
@@ -200,7 +200,7 @@
 					:image="deletePendingVideoInfo.image"
 					:date="new Date(deletePendingVideoInfo.uploadDate || 0)"
 					:watchedCount="deletePendingVideoInfo.watchedCount"
-					:duration="new Duration(0, deletePendingVideoInfo.duration ?? 0)"
+					:duration="durationFromMs(deletePendingVideoInfo.duration)"
 					:blank="true"
 				>{{ deletePendingVideoInfo.title }}</ThumbVideo>
 			</div>
@@ -254,7 +254,7 @@
 					:image="video.image"
 					:date="new Date(video.uploadDate || 0)"
 					:watchedCount="video.watchedCount"
-					:duration="new Duration(0, video.duration ?? 0)"
+					:duration="durationFromMs(video.duration)"
 				>
 					{{ video.title }}
 				</ThumbVideo>

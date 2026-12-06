@@ -57,8 +57,6 @@
 		tooltip?: string;
 		/** 附在状态文案后的补充信息。 */
 		detail?: string;
-		/** 是否紧随该徽章展示各分辨率档位转码状态？ */
-		showTiers?: boolean;
 	};
 
 	const tierStates = computed<{ tier: VideoTierName; state: VideoTierState }[]>(() => {
@@ -74,6 +72,14 @@
 	});
 
 	const isTierProcessing = computed(() => props.status !== "processing" && props.status !== "failed" && tierStates.value.some(({ state }) => state === "queued" || state === "processing"));
+
+	const visibleTiers = computed(() => {
+		if (props.status === "processing" || props.status === "failed" || isTierProcessing.value)
+			return tierStates.value;
+		if (!props.status || props.status === "published" || props.status === "under_review")
+			return tierStates.value.filter(({ tier, state }) => (tier === "720p" || tier === "1080p") && state === "failed");
+		return [];
+	});
 
 	const statusBadges = computed<VideoStatusMeta[]>(() => {
 		const badges: VideoStatusMeta[] = [];
@@ -109,7 +115,6 @@
 				label: t("video_status.failed"),
 				icon: "error",
 				detail: partDetail,
-				showTiers: true,
 			});
 		else if (props.status === "processing" || isTierProcessing.value)
 			badges.push({
@@ -117,7 +122,6 @@
 				label: t("video_status.processing"),
 				loading: true,
 				detail: props.status === "processing" ? partDetail : undefined,
-				showTiers: true,
 			});
 		return badges;
 	});
@@ -182,7 +186,7 @@
 				<div class="header">
 					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
 					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
-					<div v-if="statusBadges.length > 0" class="status-badges">
+					<div v-if="statusBadges.length > 0 || visibleTiers.length > 0" class="status-badges">
 						<template v-for="badge in statusBadges" :key="badge.label">
 							<span
 								v-tooltip:bottom="badge.tooltip"
@@ -195,20 +199,18 @@
 								<span>{{ badge.label }}</span>
 								<span v-if="badge.detail" class="detail">{{ badge.detail }}</span>
 							</span>
-							<template v-if="badge.showTiers && tierStates.length > 0">
-								<span
-									v-for="{ tier, state } in tierStates"
-									:key="tier"
-									class="tier-chip"
-									:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
-								>
-									<Icon v-if="state === 'ready'" name="check" />
-									<ProgressRing v-else-if="state === 'processing'" />
-									<Icon v-else-if="state === 'failed'" name="error" />
-									<span>{{ tier.toUpperCase() }}</span>
-								</span>
-							</template>
 						</template>
+						<span
+							v-for="{ tier, state } in visibleTiers"
+							:key="tier"
+							class="tier-chip"
+							:class="[state, { 'force-color blue': state === 'processing', 'force-color red': state === 'failed' }]"
+						>
+							<Icon v-if="state === 'ready'" name="check" />
+							<ProgressRing v-else-if="state === 'processing'" />
+							<Icon v-else-if="state === 'failed'" name="error" />
+							<span>{{ tier.toUpperCase() }}</span>
+						</span>
 					</div>
 				</div>
 				<p class="counts">
