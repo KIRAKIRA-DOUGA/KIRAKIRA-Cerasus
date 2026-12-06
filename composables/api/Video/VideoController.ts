@@ -254,12 +254,12 @@ export async function commitVideo(uploadVideoRequest: UploadVideoRequestDto): Pr
 }
 
 /**
- * 删除一个视频
+ * 管理员删除一个已公开的视频
  * @param deleteVideoRequest - 删除一个视频的请求载荷
  * @returns 删除一个视频的请求响应
  */
 export async function deleteVideo(deleteVideoRequest: DeleteVideoRequestDto): Promise<DeleteVideoResponseDto> {
-	return await DELETE(`${VIDEO_API_URI}/delete`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
+	return await DELETE(`${VIDEO_API_URI}/adminDeleteVideo`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
 }
 
 /**
