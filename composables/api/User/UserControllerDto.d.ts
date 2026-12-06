@@ -625,7 +625,7 @@ export type GetMyInvitationCodeResponseDto = {
 	/** 附加的文本消息 */
 	message?: string;
 	/** 邀请码列表 */
-	invitationCodeResult: InvitationCode[];
+	invitationCodeResult: Omit<InvitationCode, "disabled">[];
 };
 
 /**
