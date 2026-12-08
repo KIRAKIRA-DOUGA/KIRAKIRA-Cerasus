@@ -182,6 +182,12 @@ export default defineNuxtConfig({
 				"Cross-Origin-Embedder-Policy": "require-corp",
 			},
 		},
+		"/dav1d/**": {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+				"Cache-Control": "public, max-age=31536000, immutable",
+			},
+		},
 	},
 
 	nitro: {
