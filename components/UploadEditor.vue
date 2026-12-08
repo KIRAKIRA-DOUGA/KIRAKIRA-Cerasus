@@ -15,9 +15,11 @@
 		saveR2UploadSession,
 		startR2VideoUpload,
 	} from "../composables/api/Video/R2Upload";
-	import type { VideoAssetUploadPartDto } from "../composables/api/Video/VideoControllerDto";
+	import type { SelfVideoPartReviewDto, SelfVideoPreviewRequestDto, SelfVideoPreviewSlot, UploaderGetVideoByKvidResponseDto, VideoAssetUploadPartDto } from "../composables/api/Video/VideoControllerDto";
 
 	const { t } = useI18n();
+	const formatReviewReason = useVideoReviewReason();
+	const headerCookie = useRequestHeaders(["cookie"]);
 
 	const BASE_THUMBNAIL_URL = "static/images/thumbnail.png"; // FIXME: Nuxt Image 的 src 为 undefined 或 "" 时会出错，见 https://github.com/nuxt/image/issues/1299
 
@@ -83,12 +85,46 @@
 		preparing?: boolean;
 		/** 是否为编辑模式中从稿件加载的既有分 P？ */
 		existing?: boolean;
-		/** 该分 P 是否待审核？ */
-		pendingReview?: boolean;
+		/** 已有分 P 的稳定 ID。 */
+		partId?: string;
+		/** 加载编辑页时已有的源，用于取消本地换源。 */
+		savedResult?: { assetId: string } | { link: string };
+		/** 分 P 与换源修订的审核和转码信息。 */
+		review?: SelfVideoPartReviewDto;
 	}
 
+	type CreatorVideo = NonNullable<UploaderGetVideoByKvidResponseDto["video"]>;
+
 	const parts = ref<UploadPart[]>([]); // 分 P 上传列表，按当前顺序上传与提交
-	let initialPartsSnapshot: { key: string; pendingReview?: boolean }[] = []; // 编辑模式中加载的既有分 P 快照
+	let initialPublishedPartKeys: string[] = [];
+	const videoDetails = shallowRef<CreatorVideo>();
+	const latestVideoDetails = shallowRef<CreatorVideo>();
+	const reviewConflict = ref(false);
+	const isCheckingStatus = ref(false);
+	const isDiscardingRevision = ref(false);
+	const isDeletingVideo = ref(false);
+	const isReadOnly = computed(() => props.isEditing && (reviewConflict.value || videoDetails.value?.isLocked || videoDetails.value?.reviewVersion === undefined));
+	const visibleVideoDetails = computed(() => latestVideoDetails.value ?? videoDetails.value);
+	const formVersion = ref(0);
+	const reviewStatus = computed(() => visibleVideoDetails.value?.reviewStatus);
+	const metadataRevision = computed(() => visibleVideoDetails.value?.pendingRevision);
+	const videoRejectionReasons = computed(() => formatReviewReason({
+		reasonCodes: visibleVideoDetails.value?.rejectReasonCodes,
+		reasonSnapshot: visibleVideoDetails.value?.rejectReasonSnapshot,
+		reasonDetail: visibleVideoDetails.value?.rejectReasonDetail,
+	}));
+	const revisionReasons = computed(() => formatReviewReason(metadataRevision.value?.reason));
+	const conflictCode = ref<string>();
+	const previewRequest = shallowRef<SelfVideoPreviewRequestDto>();
+	const isPreviewOpen = computed({
+		get: () => previewRequest.value !== undefined,
+		set: (value: boolean) => {
+			if (!value) previewRequest.value = undefined;
+		},
+	});
+	let lastEditRequest: { payload: string; requestId: string } | undefined;
+	let lastDeleteRequest: { reviewVersion: number; requestId: string } | undefined;
+	const discardRequestIds = new Map<string, string>();
 	let nextPartKey = 0;
 	const uploadComplete = computed(() => parts.value.length > 0 && parts.value.every(part => part.state === "queued"));
 	const partsDragover = ref(false); // 是否有文件正拖入分 P 列表
@@ -124,6 +160,8 @@
 	const flyoutTag = ref<FlyoutModel>();
 	const thumbnailInput = ref<HTMLInputElement>();
 	const partFileInput = ref<HTMLInputElement>();
+	const replacePartFileInput = ref<HTMLInputElement>();
+	let replacingPartKey: string | undefined;
 	const partsListElement = ref<HTMLElement>();
 	const cropper = ref<InstanceType<typeof ImageCropper>>(); // 图片裁剪器对象
 
@@ -154,6 +192,7 @@
 	 * @param e - 普通事件。
 	 */
 	async function onChangeThumbnail(e: Event) {
+		if (isReadOnly.value) return;
 		const input = e.target as HTMLInputElement;
 		const thumbnails = getValidFiles(input.files);
 
@@ -188,6 +227,7 @@
 	 * 上传封面图（继续使用 COS STS 凭证与 versionId 校验）。
 	 */
 	async function handleSubmitCoverImage() {
+		if (isReadOnly.value) return;
 		isUploadingCover.value = true;
 		try {
 			const blob = await cropper.value?.getCropBlobData();
@@ -253,7 +293,7 @@
 	 * 队列中没有正在上传的分 P 时，按列表顺序启动下一个等待中的分 P。
 	 */
 	function processQueue() {
-		if (disposed) return;
+		if (disposed || isReadOnly.value) return;
 		if (parts.value.some(part => isPartActive(part.state))) return;
 		const next = parts.value.find(part => part.state === "idle");
 		if (next) void uploadPart(next);
@@ -398,7 +438,7 @@
 			case "requesting": return t("upload_part_status.requesting");
 			case "uploading": return t("upload_part_status.uploading", [percent]);
 			case "confirming": return t("upload_part_status.confirming");
-			case "queued": return t(part.existing ? "upload_part_status.done" : "upload_part_status.queued");
+			case "queued": return t(part.existing && !part.file ? "upload_part_status.done" : "upload_part_status.queued");
 			case "failed": return t("upload_part_status.failed");
 			default: return "";
 		}
@@ -409,7 +449,7 @@
 	 * @param part - 分 P 上传项目。
 	 */
 	function retryPart(part: UploadPart) {
-		if (part.state !== "failed") return;
+		if (isReadOnly.value || part.state !== "failed") return;
 		if (!part.canResume) part.progress = 0;
 		part.result = undefined;
 		part.errorMessage = undefined;
@@ -418,10 +458,23 @@
 	}
 
 	/**
+	 * 判断是否必须保留该分 P 以满足最少分 P 数。
+	 * @param part - 拟移除的分 P。
+	 * @returns 是否禁止移除？
+	 */
+	function mustKeepPart(part: UploadPart) {
+		if (!props.isEditing) return false;
+		return parts.value.length === 1 ||
+			initialPublishedPartKeys.includes(part.key) &&
+			!parts.value.some(other => other.key !== part.key && initialPublishedPartKeys.includes(other.key));
+	}
+
+	/**
 	 * 移除分 P，中止其上传任务并忽略迟到的上传结果。
 	 * @param part - 分 P 上传项目。
 	 */
 	function removePart(part: UploadPart) {
+		if (isReadOnly.value || mustKeepPart(part)) return;
 		part.removed = true;
 		part.uploader?.abort();
 		arrayRemoveItem(parts.value, part);
@@ -447,13 +500,61 @@
 	 * @param fileList - 原生文件列表。
 	 */
 	function addPartFiles(fileList?: FileList | null) {
-		if (!fileList || fileList.length === 0) return;
+		if (isReadOnly.value || !fileList || fileList.length === 0) return;
 		const files = getValidVideoFiles(fileList);
 		if (files.length === 0) {
 			useToast(t("toast.unsupported_file"), "error");
 			return;
 		}
 		for (const file of files) addPart(file);
+		processQueue();
+	}
+
+	/**
+	 * 为既有分 P 选择新源。
+	 * @param part - 需要换源的分 P。
+	 */
+	function choosePartSource(part: UploadPart) {
+		if (isReadOnly.value) return;
+		replacingPartKey = part.key;
+		replacePartFileInput.value?.click();
+	}
+
+	/**
+	 * 保留分 P 标识和标题，重新排队上传所选的新源。
+	 * @param event - 文件选取事件。
+	 */
+	function replacePartSource(event: Event) {
+		const input = event.target as HTMLInputElement;
+		const selected = getValidVideoFiles(input.files)[0];
+		input.value = "";
+		const index = parts.value.findIndex(part => part.key === replacingPartKey);
+		replacingPartKey = undefined;
+		if (isReadOnly.value || index === -1) return;
+		if (!selected) {
+			useToast(t("toast.unsupported_file"), "error");
+			return;
+		}
+		const previous = parts.value[index];
+		previous.removed = true;
+		previous.uploader?.abort();
+		const { key, partId, title, existing, review, savedResult } = previous;
+		parts.value[index] = { key, partId, title, existing, review, savedResult, file: selected, state: "idle", progress: 0 };
+		processQueue();
+	}
+
+	/**
+	 * 取消尚未提交的换源上传，恢复服务端加载的素材。
+	 * @param part - 正在更换素材的分 P。
+	 */
+	function cancelPartSource(part: UploadPart) {
+		if (isReadOnly.value) return;
+		const index = parts.value.indexOf(part);
+		if (index === -1) return;
+		part.removed = true;
+		part.uploader?.abort();
+		const { key, partId, title, existing, review, savedResult } = part;
+		parts.value[index] = { key, partId, title, existing, review, savedResult, result: savedResult, state: "queued", progress: 100 };
 		processQueue();
 	}
 
@@ -483,6 +584,7 @@
 	 * @param index - 当前索引值。
 	 */
 	function onPartDragStart(e: PointerEvent, part: UploadPart, index: number) {
+		if (isReadOnly.value) return;
 		if (draggingPartKey.value || e.pointerType === "mouse" && e.button !== 0) return;
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		const rows = partsListElement.value?.querySelectorAll<HTMLElement>(".part-row");
@@ -533,6 +635,7 @@
 	 * @param index - 当前索引值。
 	 */
 	function onPartHandleKeydown(e: KeyboardEvent, index: number) {
+		if (isReadOnly.value) return;
 		if (!e.altKey) return;
 		if (e.key === "ArrowUp" && index > 0) {
 			arrayMoveItem(parts.value, index, index - 1);
@@ -674,11 +777,9 @@
 	 * 编辑视频信息（提交修改）
 	 */
 	async function editVideo() {
-		if (isCommitButtonLoading.value) return;
-		if (!("kvid" in props) || !props.kvid) {
-			useToast(t("toast.edit_failed"), "error");
-			return;
-		}
+		if (isCommitButtonLoading.value || isDiscardingRevision.value || isDeletingVideo.value || isReadOnly.value) return;
+		const reviewVersion = videoDetails.value?.reviewVersion;
+		if (!props.isEditing || reviewVersion === undefined) return;
 		if (!uploadComplete.value) {
 			useToast(t("toast.upload_not_completed"), "error");
 			return;
@@ -697,16 +798,18 @@
 		}
 
 		// 移除已过审的既有分 P 会立即影响公开稿件，保存前需要用户确认。
-		const removedPublishedParts = initialPartsSnapshot.some(snapshot =>
-			snapshot.pendingReview !== true && !parts.value.some(part => part.key === snapshot.key),
+		const removedPublishedParts = initialPublishedPartKeys.some(key =>
+			!parts.value.some(part => part.key === key),
 		);
 		if (removedPublishedParts && !confirm(t("confirm.remove_published_parts"))) return;
 
-		const editVideoRequest: EditVideoRequestDto = {
+		const editVideoPayload: Omit<EditVideoRequestDto, "requestId"> = {
 			videoId: props.kvid,
+			reviewVersion,
 			videoPart: parts.value.map(part => ({
+				partId: part.partId,
 				videoPartTitle: part.title.trim() || part.file?.name || "",
-				...part.result,
+				...part.file || !part.partId ? part.result : undefined,
 			})),
 			title: title.value,
 			image: isNetworkImage.value ? thumbnailUrl.value : "default", // 没上传封面时使用后端默认封面 // TODO: 自动获取视频截图作为封面
@@ -719,18 +822,24 @@
 			ensureOriginal: ensureOriginal.value,
 			videoTagList: tags ? [...tags.values()] : [],
 		};
+		const payload = JSON.stringify(editVideoPayload);
+		if (lastEditRequest?.payload !== payload)
+			lastEditRequest = { payload, requestId: crypto.randomUUID() };
 		isCommitButtonLoading.value = true;
 		try {
-			const editVideoResult = await api.video.editVideo(editVideoRequest);
-			const videoId = editVideoResult?.videoId;
-			if (!editVideoResult?.success || !videoId) {
-				useToast(t("toast.edit_failed"), "error");
+			const result = await api.video.editVideo({ ...editVideoPayload, requestId: lastEditRequest.requestId });
+			if (!result?.success) {
+				if (!await handleReviewConflict(result?.code)) {
+					const message = result?.code === "MINIMUM_PART_COUNT" ? "video_review.minimum_parts" : "toast.edit_failed";
+					useToast(t(message), "error");
+				}
 				return;
 			}
-			console.info("INFO", `视频更新成功, KVID: ${videoId}`);
-			// 新增分 P 需要再次审核才会公开，其余修改立即生效。
-			if (parts.value.some(part => !part.existing)) useToast(t("toast.parts_pending_review"), "success");
-			await delay(1000);
+			if (reviewStatus.value === "rejected" && result.reviewVersion === reviewVersion) {
+				useToast(t("video_review.change_before_resubmitting"), "warning");
+				return;
+			}
+			useToast(t(reviewStatus.value === "rejected" ? "video_review.resubmitted" : "video_review.saved"), "success");
 			await navigate("/contents-management/upload");
 		} catch (error) {
 			useToast(t("toast.edit_failed"), "error");
@@ -759,7 +868,7 @@
 	 * @param e - 鼠标事件。
 	 */
 	function showContextualToolbar(key: number, tag: string, e: MouseEvent) {
-		if (!tag) return;
+		if (isReadOnly.value || !tag) return;
 		if ((e.currentTarget as HTMLSpanElement).querySelector(".text-box:focus")) return;
 		reshowContextualToolbar();
 		if (hoveredTagContent.value?.[0] === key && hoveredTagContent.value?.[1] === tag) return;
@@ -792,7 +901,7 @@
 	 * @param tagId - TAG 编号
 	 */
 	function removeTag(tagId: number) {
-		if (tagId !== undefined || tagId !== null) tags.delete(tagId);
+		if (!isReadOnly.value) tags.delete(tagId);
 		hideContextualToolbar();
 	}
 
@@ -802,56 +911,230 @@
 	 * @param _contentText - 更新后的视频简介内容（纯文本格式）
 	 */
 	function handleUpdateDescription(contentJson: JSONContent, _contentText: string) {
-		description.value = JSON.stringify(contentJson);
+		if (!isReadOnly.value) description.value = JSON.stringify(contentJson);
 	}
 
 	/**
-	 * 如果是编辑视频，则需要获取视频信息
+	 * 读取当前用户的稿件，不改动正在编辑的表单。
+	 * @returns 创作者稿件详情。
 	 */
-	async function getVideoInfoForUploader() {
+	async function fetchCreatorDetails(): Promise<CreatorVideo | undefined> {
+		if (!props.isEditing || props.kvid <= 0) return;
 		try {
-			if ("isEditing" in props && props.isEditing && "kvid" in props && props.kvid > 0) {
-				const getVideoByKvidRequest: GetVideoByKvidRequestDto = {
-					videoId: props.kvid,
-				};
-				const headerCookie = useRequestHeaders(["cookie"]);
-				const videoInfo = await api.video.uploaderGetVideoByKvid(getVideoByKvidRequest, headerCookie); // TODO use new API to get video detail info
-				if (videoInfo?.success && videoInfo?.video) {
-					copyright.value = videoInfo.video.copyright as Copyright;
-					title.value = videoInfo.video.title;
-					category.value = videoInfo.video.videoCategory;
-					originalAuthor.value = videoInfo.video.originalAuthor;
-					originalLink.value = videoInfo.video.originalLink;
-					pushToFeed.value = videoInfo.video.pushToFeed;
-					ensureOriginal.value = videoInfo.video.ensureOriginal;
-					thumbnailUrl.value = videoInfo.video.image || BASE_THUMBNAIL_URL;
-					tags.clear();
-					for (const tag of videoInfo.video.videoTagList)
-						tags.set(tag.tagId, tag);
-					description.value = videoInfo.video.description || "";
-					if (Array.isArray(videoInfo.video.videoPart)) {
-						parts.value = videoInfo.video.videoPart.map(part => ({
-							key: `part-${nextPartKey++}`,
-							title: part.videoPartTitle,
-							state: "queued" as const,
-							progress: 100,
-							assetId: part.assetId,
-							result: part.assetId ? { assetId: part.assetId } : { link: part.link },
-							existing: true,
-							pendingReview: part.pendingReview,
-						}));
-						// 记录加载时的既有分 P，保存时据此判断是否有已过审分 P 被移除。
-						initialPartsSnapshot = parts.value.map(part => ({ key: part.key, pendingReview: part.pendingReview }));
-					}
-				}
-			}
+			const response = await api.video.uploaderGetVideoByKvid({ videoId: props.kvid }, headerCookie);
+			if (response?.success) return response.video;
 		} catch (error) {
 			console.error("ERROR", "Failed to fetch video info for uploader:", error);
 		}
 	}
 
-	if ("isEditing" in props && props.isEditing && "kvid" in props && props.kvid > 0)
-		await getVideoInfoForUploader();
+	/**
+	 * 把线上或拟用元数据填入表单。
+	 * @param metadata - 要载入的元数据。
+	 */
+	function loadMetadata(metadata: CreatorVideo | NonNullable<CreatorVideo["pendingRevision"]>) {
+		copyright.value = metadata.copyright as Copyright;
+		title.value = metadata.title;
+		category.value = metadata.videoCategory;
+		originalAuthor.value = metadata.originalAuthor ?? "";
+		originalLink.value = metadata.originalLink ?? "";
+		pushToFeed.value = metadata.pushToFeed;
+		ensureOriginal.value = metadata.ensureOriginal;
+		thumbnailUrl.value = metadata.image || BASE_THUMBNAIL_URL;
+		setCoverPreview();
+		tags.clear();
+		for (const tag of metadata.videoTagList)
+			tags.set(tag.tagId, tag);
+		description.value = metadata.description || "";
+		formVersion.value++;
+	}
+
+	/**
+	 * 载入指定审核版本的稿件并重置编辑表单。
+	 * @param details - 已授权返回的创作者详情。
+	 */
+	function loadCreatorDetails(details: CreatorVideo) {
+		for (const part of parts.value) {
+			part.removed = true;
+			part.uploader?.abort();
+		}
+		videoDetails.value = details;
+		latestVideoDetails.value = undefined;
+		reviewConflict.value = false;
+		conflictCode.value = undefined;
+		previewRequest.value = undefined;
+		loadMetadata(details.isLocked ? details : details.pendingRevision ?? details);
+		parts.value = details.videoPart.map(part => {
+			const savedResult = part.assetId ? { assetId: part.assetId } : { link: part.link };
+			return {
+				key: `part-${nextPartKey++}`,
+				partId: part.partId,
+				title: part.videoPartTitle,
+				state: "queued",
+				progress: 100,
+				result: savedResult,
+				savedResult,
+				existing: true,
+				review: part,
+			};
+		});
+		initialPublishedPartKeys = details.reviewStatus === "approved" ?
+			parts.value.filter(part => part.review?.reviewStatus === "approved" || part.review?.reviewStatus === undefined && part.review?.pendingReview !== true)
+				.map(part => part.key) :
+			[];
+	}
+
+	/** 查看服务端当前状态，保留用户在表单中的输入和已选择的素材。 */
+	async function refreshReviewStatus() {
+		if (isCheckingStatus.value) return;
+		isCheckingStatus.value = true;
+		try {
+			const latest = await fetchCreatorDetails();
+			if (!latest) {
+				useToast(t("video_review.load_failed"), "error");
+				return;
+			}
+			if (!videoDetails.value) {
+				loadCreatorDetails(latest);
+				return;
+			}
+			latestVideoDetails.value = latest;
+			if (latest.reviewVersion !== videoDetails.value.reviewVersion) {
+				markReviewConflict(latest.isLocked ? "VIDEO_LOCKED" : "VERSION_CONFLICT");
+				return;
+			}
+			const latestParts = new Map(latest.videoPart.map(part => [part.partId, part]));
+			for (const part of parts.value)
+				if (part.partId) part.review = latestParts.get(part.partId) ?? part.review;
+		} finally {
+			isCheckingStatus.value = false;
+		}
+	}
+
+	/**
+	 * 停止旧版本的写操作。
+	 * @param code - 后端返回的失败原因。
+	 */
+	function markReviewConflict(code: string) {
+		conflictCode.value = code;
+		reviewConflict.value = true;
+		isCoverCropperOpen.value = false;
+		contextualToolbar.value = undefined;
+		flyoutTag.value = undefined;
+		previewRequest.value = undefined;
+	}
+
+	/**
+	 * 停止旧版本写入并查看稿件当前状态。
+	 * @param code - 后端返回的失败原因。
+	 * @returns 是否为稿件状态冲突？
+	 */
+	async function handleReviewConflict(code?: string) {
+		if (code !== "VERSION_CONFLICT" && code !== "VIDEO_LOCKED" && code !== "VIDEO_DELETED") return false;
+		markReviewConflict(code);
+		await refreshReviewStatus();
+		return true;
+	}
+
+	/** 经确认后以最新服务端内容替换旧版表单。 */
+	async function reloadEditor() {
+		if (!confirm(t("video_review.confirm_reload"))) return;
+		const latest = await fetchCreatorDetails();
+		if (latest)
+			loadCreatorDetails(latest);
+		else
+			useToast(t("video_review.load_failed"), "error");
+	}
+
+	/**
+	 * 预览本人非公开分 P 或待审换源。
+	 * @param part - 要预览的分 P。
+	 * @param slot - 线上或修订素材槽位。
+	 */
+	function openPreview(part: UploadPart, slot: SelfVideoPreviewSlot) {
+		if (!props.isEditing || !part.partId || isReadOnly.value || videoDetails.value?.reviewVersion === undefined) return;
+		previewRequest.value = { videoId: props.kvid, partId: part.partId, slot, reviewVersion: videoDetails.value.reviewVersion };
+	}
+
+	/**
+	 * 格式化分 P 的打回理由。
+	 * @param part - 已保存的分 P。
+	 * @returns 本地化理由和审核员补充说明。
+	 */
+	function partRejectionReasons(part: UploadPart) {
+		return formatReviewReason({
+			reasonCodes: part.review?.rejectReasonCodes,
+			reasonSnapshot: part.review?.rejectReasonSnapshot,
+			reasonDetail: part.review?.rejectReasonDetail,
+		});
+	}
+
+	/**
+	 * 放弃被打回的元数据修订或换源修订。
+	 * @param part - 换源修订的目标分 P，省略时为元数据修订。
+	 */
+	async function discardRevision(part?: UploadPart) {
+		if (!props.isEditing || isReadOnly.value || isCommitButtonLoading.value || isDiscardingRevision.value || isDeletingVideo.value) return;
+		const reviewVersion = videoDetails.value?.reviewVersion;
+		if (reviewVersion === undefined || part && !part.partId || !confirm(t("video_review.confirm_discard_revision"))) return;
+		const key = `${reviewVersion}:${part?.partId ?? "metadata"}`;
+		const requestId = discardRequestIds.get(key) ?? crypto.randomUUID();
+		discardRequestIds.set(key, requestId);
+		isDiscardingRevision.value = true;
+		try {
+			const result = await api.video.discardSelfVideoRevision({ videoId: props.kvid, reviewVersion, requestId, partId: part?.partId });
+			if (!result?.success) {
+				if (!await handleReviewConflict(result?.code))
+					useToast(t("video_review.discard_failed"), "error");
+				return;
+			}
+			const latest = await fetchCreatorDetails();
+			if (!latest || latest.reviewVersion !== (result.reviewVersion ?? reviewVersion + 1)) {
+				await handleReviewConflict("VERSION_CONFLICT");
+				return;
+			}
+			videoDetails.value = latest;
+			latestVideoDetails.value = undefined;
+			if (part)
+				part.review = latest.videoPart.find(item => item.partId === part.partId);
+			else
+				loadMetadata(latest);
+		} catch {
+			useToast(t("video_review.discard_failed"), "error");
+		} finally {
+			isDiscardingRevision.value = false;
+		}
+	}
+
+	/** 确认后删除当前版本的未锁定稿件。 */
+	async function deleteEditedVideo() {
+		const reviewVersion = videoDetails.value?.reviewVersion;
+		if (!props.isEditing || reviewVersion === undefined || isReadOnly.value || isCommitButtonLoading.value ||
+			isDiscardingRevision.value || isDeletingVideo.value) return;
+		if (!confirm(t("confirm.delete_video.content", [videoDetails.value?.title ?? title.value]))) return;
+		if (lastDeleteRequest?.reviewVersion !== reviewVersion)
+			lastDeleteRequest = { reviewVersion, requestId: crypto.randomUUID() };
+		isDeletingVideo.value = true;
+		try {
+			const result = await api.video.deleteSelfVideo({ videoId: props.kvid, ...lastDeleteRequest });
+			if (!result?.success) {
+				if (!await handleReviewConflict(result?.code))
+					useToast(t("toast.video_delete_failed"), "error");
+				return;
+			}
+			useToast(t("toast.video_delete_success"), "success");
+			await navigate("/contents-management/upload");
+		} catch {
+			useToast(t("toast.video_delete_failed"), "error");
+		} finally {
+			isDeletingVideo.value = false;
+		}
+	}
+
+	if (props.isEditing) {
+		const details = await fetchCreatorDetails();
+		if (details) loadCreatorDetails(details);
+	}
 
 	if ("files" in props)
 		watch(() => props.files, files => {
@@ -886,6 +1169,50 @@
 
 <template>
 	<div class="container">
+		<div v-if="props.isEditing" class="review-notices">
+			<InfoBar v-if="!videoDetails" type="warning">{{ $t("video_review.load_failed") }}</InfoBar>
+			<InfoBar
+				v-else-if="visibleVideoDetails?.isLocked || conflictCode === 'VIDEO_LOCKED'"
+				type="warning"
+				:title="$t('video_status.locked')"
+			>
+				{{ $t("video_review.locked_message") }}
+				<span v-if="visibleVideoDetails?.lockReason" class="reason-line">{{ visibleVideoDetails.lockReason }}</span>
+			</InfoBar>
+			<InfoBar v-else-if="reviewStatus === 'rejected'" type="warning" :title="$t('video_status.rejected')">
+				{{ $t("video_review.resubmit_all_message") }}
+				<span v-for="(reason, index) in videoRejectionReasons" :key="index" class="reason-line">{{ reason }}</span>
+			</InfoBar>
+			<InfoBar v-else-if="reviewStatus === 'pending'">{{ $t("video_review.pending_message") }}</InfoBar>
+			<InfoBar v-else-if="reviewStatus === 'approved'">{{ $t("video_review.revision_message") }}</InfoBar>
+			<InfoBar v-if="visibleVideoDetails?.hasFailedReviewAsset" type="warning">{{ $t("video_review.failed_message") }}</InfoBar>
+			<InfoBar v-if="metadataRevision" :type="metadataRevision.status === 'rejected' ? 'warning' : 'info'">
+				{{ $t(metadataRevision.status === "rejected" ? "video_status.revision_rejected" : "video_status.revision_pending") }}
+				<span v-for="(reason, index) in revisionReasons" :key="index" class="reason-line">{{ reason }}</span>
+			</InfoBar>
+			<Button
+				v-if="metadataRevision?.status === 'rejected' && !isReadOnly"
+				:disabled="isDiscardingRevision || isCommitButtonLoading || isDeletingVideo"
+				@click="discardRevision()"
+			>{{ $t("video_review.discard_revision") }}</Button>
+			<div v-if="reviewConflict" class="review-notices" role="alert">
+				<InfoBar type="warning">{{ $t("video_review.conflict") }}</InfoBar>
+				<div class="review-actions">
+					<Button :disabled="isCheckingStatus" @click="refreshReviewStatus">{{ $t("video_review.refresh_status") }}</Button>
+					<Button @click="reloadEditor">{{ $t("video_review.reload_details") }}</Button>
+				</div>
+			</div>
+			<Button v-else :disabled="isCheckingStatus" @click="refreshReviewStatus">{{ $t("video_review.refresh_status") }}</Button>
+		</div>
+
+		<Modal v-model="isPreviewOpen" :title="$t('video_review.preview')" hideFooter>
+			<CreatorVideoPreview
+				v-if="previewRequest"
+				:key="`${previewRequest.partId}:${previewRequest.slot}:${previewRequest.reviewVersion}`"
+				:request="previewRequest"
+			/>
+		</Modal>
+
 		<Modal v-model="isCoverCropperOpen" :title="$t('select_cover')">
 			<div class="cover-cropper">
 				<ImageCropper
@@ -901,16 +1228,23 @@
 			</div>
 			<template #footer-right>
 				<Button class="secondary" @click="isCoverCropperOpen = false">{{ $t("step.cancel") }}</Button>
-				<Button :loading="isUploadingCover" :disabled="isUploadingCover" @click="handleSubmitCoverImage">{{ $t("upload.title") }}</Button>
+				<Button :loading="isUploadingCover" :disabled="isUploadingCover || isReadOnly" @click="handleSubmitCoverImage">{{ $t("upload.title") }}</Button>
 			</template>
 		</Modal>
 
-		<div class="card-container">
-			<input ref="thumbnailInput" hidden type="file" accept="image/*" @change="onChangeThumbnail" />
+		<div v-if="!props.isEditing || videoDetails" class="card-container">
+			<input
+				ref="thumbnailInput"
+				hidden
+				type="file"
+				accept="image/*"
+				:disabled="isReadOnly"
+				@change="onChangeThumbnail"
+			/>
 
 			<div class="toolbox-card left">
-				<div v-ripple class="cover" @click="thumbnailInput?.click()">
-					<div class="mask">{{ $t("select_cover") }}</div>
+				<div v-ripple class="cover" :class="{ 'read-only': isReadOnly }" @click="!isReadOnly && thumbnailInput?.click()">
+					<div v-if="!isReadOnly" class="mask">{{ $t("select_cover") }}</div>
 					<img
 						v-if="coverPreviewUrl"
 						:src="coverPreviewUrl"
@@ -928,9 +1262,10 @@
 					/>
 				</div>
 
-				<Button icon="disambig">{{ $t("associate_existing") }}</Button>
+				<Button v-if="!isReadOnly" icon="disambig">{{ $t("associate_existing") }}</Button>
 
-				<Segmented v-model="copyright">
+				<p v-if="isReadOnly">{{ $t(copyright === "original" ? "original" : "repost") }}</p>
+				<Segmented v-else v-model="copyright">
 					<SegmentedItem id="original" icon="fact_check">{{ $t("original") }}</SegmentedItem>
 					<SegmentedItem id="repost" icon="local_shipping">{{ $t("repost") }}</SegmentedItem>
 				</Segmented>
@@ -939,18 +1274,18 @@
 					<Transition mode="out-in" @enter="onContentEnter" @leave="onContentLeave">
 						<div v-if="copyright === 'original'">
 							<section>
-								<Checkbox v-model:single="ensureOriginal">{{ $t("ensure_original") }}</Checkbox>
+								<Checkbox v-model:single="ensureOriginal" :readonly="isReadOnly">{{ $t("ensure_original") }}</Checkbox>
 							</section>
 						</div>
 						<div v-else-if="copyright === 'repost'">
 							<section>
 								<Subheader icon="person">{{ $t("original_author") }}</Subheader>
-								<TextBox v-model="originalAuthor" required />
+								<TextBox v-model="originalAuthor" :readonly="isReadOnly" :hideClearAll="isReadOnly" required />
 							</section>
 
 							<section>
 								<Subheader icon="link">{{ $t("original_link") }}</Subheader>
-								<TextBox v-model="originalLink" required />
+								<TextBox v-model="originalLink" :readonly="isReadOnly" :hideClearAll="isReadOnly" required />
 							</section>
 						</div>
 					</Transition>
@@ -961,8 +1296,8 @@
 				<div
 					class="parts-card toolbox-card"
 					:class="{ dragover: partsDragover }"
-					@dragover.stop.prevent="partsDragover = true"
-					@dragenter.stop.prevent="partsDragover = true"
+					@dragover.stop.prevent="partsDragover = !isReadOnly"
+					@dragenter.stop.prevent="partsDragover = !isReadOnly"
 					@dragleave.stop.prevent="partsDragover = false"
 					@dragend.stop.prevent="partsDragover = false"
 					@drop.stop.prevent="onDropPartFiles"
@@ -981,6 +1316,7 @@
 									type="button"
 									class="part-handle"
 									:aria-label="$t('drag_to_reorder')"
+									:disabled="isReadOnly"
 									@pointerdown="(e: PointerEvent) => onPartDragStart(e, part, index)"
 									@pointermove="(e: PointerEvent) => onPartDragMove(e, part)"
 									@pointerup="(e: PointerEvent) => onPartDragEnd(e, part)"
@@ -992,8 +1328,9 @@
 								</button>
 								<div class="part-main">
 									<div class="part-title">
-										<TextBox v-model="part.title" hideClearAll />
-										<span v-if="part.pendingReview" class="part-pending-badge force-color yellow">{{ $t("video_status.under_review") }}</span>
+										<TextBox v-model="part.title" :readonly="isReadOnly" hideClearAll />
+										<span v-if="part.review?.reviewStatus === 'rejected'" class="part-pending-badge force-color red">{{ $t("video_status.rejected") }}</span>
+										<span v-else-if="part.review?.reviewStatus === 'pending' || part.review?.pendingReview" class="part-pending-badge force-color yellow">{{ $t("video_status.under_review") }}</span>
 									</div>
 									<div class="part-progress-row">
 										<ProgressBar class="part-progress" :value="part.state === 'requesting' || part.state === 'confirming' ? undefined : part.progress" />
@@ -1008,15 +1345,58 @@
 											<span>{{ getPartStatusText(part) }}</span>
 										</span>
 									</div>
+									<span v-if="part.review?.processingState === 'failed' || part.review?.pendingProcessingState === 'failed'" class="reason-line">
+										{{ $t("video_review.failed_message") }}
+									</span>
+									<span v-for="(reason, reasonIndex) in partRejectionReasons(part)" :key="`part-${reasonIndex}`" class="reason-line">{{ reason }}</span>
+									<div v-if="part.review?.pendingAssetStatus" class="part-revision">
+										<span
+											class="part-pending-badge force-color"
+											:class="part.review.pendingAssetStatus === 'rejected' ? 'red' : 'yellow'"
+										>{{ $t(part.review.pendingAssetStatus === "rejected" ? "video_review.source_rejected" : "video_review.source_under_review") }}</span>
+										<span v-for="(reason, reasonIndex) in formatReviewReason(part.review.pendingAssetReason)" :key="reasonIndex" class="reason-line">{{ reason }}</span>
+									</div>
+									<div v-if="part.partId" class="review-actions">
+										<Button
+											v-if="!isReadOnly && (reviewStatus !== 'approved' || part.review?.reviewStatus !== 'approved')"
+											:disabled="part.review?.processingState !== undefined && part.review.processingState !== 'ready'"
+											@click="openPreview(part, 'current')"
+										>{{ $t("video_review.preview") }}</Button>
+										<Button
+											v-if="!isReadOnly && part.review?.pendingAssetId"
+											:disabled="part.review.pendingProcessingState !== undefined && part.review.pendingProcessingState !== 'ready'"
+											@click="openPreview(part, 'pending')"
+										>{{ $t("video_review.preview_replacement") }}</Button>
+										<Button
+											v-if="!isReadOnly && part.review?.pendingAssetStatus === 'rejected'"
+											:disabled="isDiscardingRevision || isCommitButtonLoading || isDeletingVideo"
+											@click="discardRevision(part)"
+										>{{ $t("video_review.discard_replacement") }}</Button>
+										<Button
+											v-if="!isReadOnly && part.file"
+											@click="cancelPartSource(part)"
+										>{{ $t("step.cancel") }}</Button>
+									</div>
 								</div>
-								<div class="part-actions">
+								<div v-if="!isReadOnly" class="part-actions">
+									<SoftButton
+										v-if="part.partId"
+										v-tooltip:bottom="$t('video_review.replace_source')"
+										icon="sync"
+										@click="choosePartSource(part)"
+									/>
 									<SoftButton
 										v-if="part.state === 'failed'"
 										v-tooltip:bottom="$t('retry')"
 										icon="refresh"
 										@click="retryPart(part)"
 									/>
-									<SoftButton v-tooltip:bottom="$t('remove')" icon="close" @click="removePart(part)" />
+									<SoftButton
+										v-tooltip:bottom="$t(mustKeepPart(part) ? 'video_review.minimum_parts' : 'remove')"
+										icon="close"
+										:disabled="mustKeepPart(part)"
+										@click="removePart(part)"
+									/>
 								</div>
 							</div>
 						</TransitionGroup>
@@ -1026,10 +1406,19 @@
 						hidden
 						type="file"
 						multiple
+						:disabled="isReadOnly"
 						accept="video/*,.mkv"
 						@change="onChangePartFiles"
 					/>
-					<div v-ripple class="add-part" @click="partFileInput?.click()">
+					<input
+						ref="replacePartFileInput"
+						hidden
+						type="file"
+						:disabled="isReadOnly"
+						accept="video/*,.mkv"
+						@change="replacePartSource"
+					/>
+					<div v-if="!isReadOnly" v-ripple class="add-part" @click="partFileInput?.click()">
 						<Icon name="upload" class="upload-icon" />
 						<p>{{ $t("file_picker.choose") }}</p>
 					</div>
@@ -1038,12 +1427,13 @@
 				<div class="toolbox-card">
 					<section>
 						<Subheader icon="header">{{ $t("title") }}</Subheader>
-						<TextBox v-model="title" required />
+						<TextBox v-model="title" :readonly="isReadOnly" :hideClearAll="isReadOnly" required />
 					</section>
 
 					<section>
 						<Subheader icon="category">{{ $t("category.title") }}</Subheader>
-						<ComboBox v-model="category">
+						<p v-if="isReadOnly">{{ VIDEO_CATEGORY.get(category) }}</p>
+						<ComboBox v-else v-model="category">
 							<ComboBoxItem v-for="CATEGORY in VIDEO_CATEGORY" :id="CATEGORY[0]" :key="CATEGORY[0]">
 								{{ CATEGORY[1] }}
 							</ComboBoxItem>
@@ -1065,7 +1455,7 @@
 									<div v-if="tag.originTagName" class="original-tag-name">{{ tag.originTagName }}</div>
 								</div>
 							</Tag>
-							<Tag key="add-tag-button" class="add-tag" :checkable="false" @click="(e: MouseEvent) => flyoutTag = [e, 'y']">
+							<Tag v-if="!isReadOnly" key="add-tag-button" class="add-tag" :checkable="false" @click="(e: MouseEvent) => flyoutTag = [e, 'y']">
 								<Icon name="add" />
 							</Tag>
 						</div>
@@ -1085,7 +1475,10 @@
 
 					<section>
 						<Subheader icon="details">{{ $t("description") }}</Subheader>
+						<TextEditorRtfReadonly v-if="isReadOnly" :key="formVersion" :contentJsonString="description" />
 						<TextEditorRtf
+							v-else
+							:key="formVersion"
 							ref="descriptionEditor"
 							:editorFeatures="{
 								direct: ['bold', 'italic', 'underline', 'link', 'strike', 'code-block', 'kaomoji', 'video-component'],
@@ -1100,12 +1493,20 @@
 						/>
 					</section>
 
-					<ToggleSwitch v-model="pushToFeed" icon="feed">{{ $t("push_to_feed") }}</ToggleSwitch>
+					<ToggleSwitch v-model="pushToFeed" :readonly="isReadOnly" icon="feed">{{ $t("push_to_feed") }}</ToggleSwitch>
 
-					<div class="submit">
+					<div v-if="!isReadOnly" class="submit">
+						<Button
+							v-if="props.isEditing"
+							icon="delete"
+							severity="danger"
+							:loading="isDeletingVideo"
+							:disabled="isDeletingVideo || isDiscardingRevision || isCommitButtonLoading"
+							@click="deleteEditedVideo"
+						>{{ $t("delete") }}</Button>
 						<Button
 							icon="send"
-							:disabled="!uploadComplete || isCommitButtonLoading || (!props.isEditing && submittedVideoId !== undefined)"
+							:disabled="!uploadComplete || isCommitButtonLoading || isDiscardingRevision || isDeletingVideo || (!props.isEditing && submittedVideoId !== undefined)"
 							:loading="!uploadComplete || isCommitButtonLoading || (!props.isEditing && submittedVideoId !== undefined)"
 							@click="() => {
 								if (props.isEditing)
@@ -1114,7 +1515,7 @@
 									commitVideo();
 							}"
 						>
-							{{ props.isEditing ? $t("update") : $t("publish") }}
+							{{ props.isEditing ? $t(reviewStatus === "rejected" ? "video_review.resubmit" : "update") : $t("publish") }}
 						</Button>
 					</div>
 				</div>
@@ -1128,6 +1529,25 @@
 	$center-card-padding: $card-gap;
 	$section-gap: $card-gap;
 	$subheader-gap: 8px;
+
+	.review-notices {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		align-items: start;
+	}
+
+	.review-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.reason-line {
+		display: block;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
 
 	.card-container {
 		display: flex;
@@ -1233,6 +1653,7 @@
 
 		.part-title {
 			display: flex;
+			flex-wrap: wrap;
 			gap: 8px;
 			align-items: center;
 
@@ -1248,12 +1669,18 @@
 			color: c(accent);
 			font-size: 12px;
 			font-weight: 500;
-			white-space: nowrap;
 			background-color: c(accent-10);
 
 			html.dark & {
 				color: c(accent-80);
 			}
+		}
+
+		.part-revision {
+			display: flex;
+			flex-direction: column;
+			gap: 4px;
+			align-items: start;
 		}
 
 		.part-progress-row {
@@ -1296,8 +1723,6 @@
 			flex-shrink: 0;
 			justify-content: end;
 			align-items: center;
-			/* 固定为两个按钮的宽度，已上传完成的分 P 没有暂停按钮时也保持各行对齐。 */
-			width: calc(40px * 2);
 		}
 
 		.add-part {
@@ -1337,6 +1762,10 @@
 		background-color: c(gray-20);
 		cursor: pointer;
 
+		&.read-only {
+			cursor: default;
+		}
+
 		.mask {
 			@include square(100%);
 			@include flex-center;
@@ -1348,7 +1777,7 @@
 			pointer-events: none;
 		}
 
-		&:any-hover {
+		&:not(.read-only):any-hover {
 			.mask {
 				opacity: 1;
 			}
@@ -1415,6 +1844,7 @@
 
 	.submit {
 		display: flex;
+		gap: 8px;
 		justify-content: end;
 	}
 

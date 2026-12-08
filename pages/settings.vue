@@ -88,7 +88,6 @@
 			{ id: "acknowledgement", icon: "campaign", nameKey: "acknowledgement" },
 		],
 		admin: [
-			{ id: "content", icon: "category", nameKey: "content" },
 			{ id: "user-block", icon: "account_circle", name: "User Block" },
 			{ id: "user-info", icon: "account_circle", name: "User Info" },
 		],

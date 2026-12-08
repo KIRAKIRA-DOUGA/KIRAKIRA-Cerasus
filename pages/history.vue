@@ -58,9 +58,13 @@
 					</div>
 					<ThumbGrid>
 						<template v-for="browsingHistoryItem in browsingHistory" :key="browsingHistoryItem.id">
+							<div v-if="browsingHistoryItem.unavailable" class="unavailable-item">
+								<Icon name="visibility_off" />
+								<p>{{ $t("video_review.content_unavailable") }}</p>
+							</div>
 							<ThumbVideo
-								v-if="browsingHistoryItem.category === 'video'"
-								:videoId="parseInt(browsingHistoryItem.id, 10)"
+								v-else-if="browsingHistoryItem.category === 'video'"
+								:videoId="Number(browsingHistoryItem.id)"
 								:uploader="browsingHistoryItem.uploader ?? ''"
 								:uploaderId="browsingHistoryItem.uploaderId"
 								:image="browsingHistoryItem.image"
@@ -86,6 +90,18 @@
 <style scoped lang="scss">
 	$line-size: 6px;
 	$ball-size: 24px;
+
+	.unavailable-item {
+		@include round-small;
+
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		min-height: 64px;
+		padding: 12px;
+		color: c(icon-color);
+		background-color: c(hover-overlay);
+	}
 
 	.line {
 		@include oval;

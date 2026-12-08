@@ -1,10 +1,10 @@
 <script setup lang="ts">
 	const route = useRoute();
-	const kvid = +route.params.kvid;
+	const kvid = computed(() => Number(route.params.kvid));
 </script>
 
 <template>
 	<div class="container">
-		<UploadEditor isEditing :kvid />
+		<UploadEditor :key="kvid" isEditing :kvid />
 	</div>
 </template>

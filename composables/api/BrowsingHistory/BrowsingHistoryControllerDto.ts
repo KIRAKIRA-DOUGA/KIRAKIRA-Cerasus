@@ -54,11 +54,13 @@ export type GetUserBrowsingHistoryWithFilterResponseDto = {
 	/** 附加的文本消息 */
 	message?: string;
 	/** 如果成功，返回创建的这个浏览历史数据 */
-	result?: (
-		& BrowsingHistory
-		& {
-			/** 最后更新时间 */
-			lastUpdateDateTime: number;
-		}
-		& ThumbVideoResponseDto["videos"][number])[];
+	result?: ({
+		/** 最后更新时间。 */
+		lastUpdateDateTime: number;
+		/** 稿件或其他内容的唯一 ID。 */
+		id: string | number;
+	} & (
+		| Pick<BrowsingHistory, "category"> & { unavailable: true }
+		| Omit<BrowsingHistory, "id"> & ThumbVideoResponseDto["videos"][number] & { unavailable?: false }
+	))[];
 };

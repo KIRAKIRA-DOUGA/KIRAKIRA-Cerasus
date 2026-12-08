@@ -33,6 +33,8 @@
 	const shouldPollVideos = computed(() => selfUserInfoStore.isLoggedIn && Boolean(selfUserInfoStore.userInfo.uid) && !showEditor.value && documentVisibility.value === "visible");
 
 	const selfVideoPublishStatusMap: Record<SelfVideoPublishStatus, ContentsManagementVideoStatus> = {
+		locked: "locked",
+		rejected: "rejected",
 		transcoding: "processing",
 		transcode_failed: "failed",
 		pending_review: "under_review",
@@ -305,12 +307,14 @@
 							:date="video.uploadDate !== undefined ? new Date(video.uploadDate) : undefined"
 							:viewCount="video.watchedCount"
 							:status="selfVideoPublishStatusMap[video.publishStatus]"
+							:review="video"
 							:readyPartCount="video.readyPartCount"
 							:totalPartCount="video.totalPartCount"
 							:partStatuses="video.partStatuses"
 							:pendingPartCount="video.pendingPartCount"
 							:duration="durationFromMs(video.duration)"
 							@deleted="removeVideo"
+							@refresh="refreshUserVideoData"
 						/>
 					</div>
 				</ClientOnly>

@@ -1,6 +1,6 @@
 import * as tus from "tus-js-client";
-import { DELETE, GET, POST, uploadFile2CloudflareImages } from "../Common";
-import type { ApprovePendingReviewVideoRequestDto, ApprovePendingReviewVideoResponseDto, CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoRequestDto, DeleteVideoResponseDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosRequestDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, PendingReviewVideoResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
+import { GET, POST, uploadFile2CloudflareImages } from "../Common";
+import type { CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoResponseDto, DiscardSelfVideoRevisionRequestDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosRequestDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, SelfVideoMutationRequestDto, SelfVideoPreviewRequestDto, SelfVideoPreviewResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
 
 const BACK_END_URI = environment.backendUri;
 const VIDEO_API_URI = `${BACK_END_URI}video`;
@@ -119,8 +119,45 @@ export const getSelfVideos = async (getSelfVideosRequest?: GetSelfVideosRequestD
  * @returns 编辑视频信息的请求响应
  */
 export async function editVideo(editVideoRequest: EditVideoRequestDto): Promise<EditVideoResponseDto> {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	return await POST(`${VIDEO_API_URI}/edit`, editVideoRequest, { credentials: "include" }) as EditVideoResponseDto;
+	return await $fetch<EditVideoResponseDto>(`${VIDEO_API_URI}/edit`, {
+		method: "POST",
+		body: editVideoRequest,
+		credentials: "include",
+		retry: 0,
+		ignoreResponseError: true,
+	});
+}
+
+/**
+ * 获取本人未公开的分 P 或换源修订的短期播放链接。
+ * @param request - 稿件、分 P、素材槽位及审核版本。
+ * @param signal - 关闭预览或切换素材时用于取消请求的信号。
+ * @returns 自预览签发结果。
+ */
+export async function previewSelfVideo(request: SelfVideoPreviewRequestDto, signal?: AbortSignal): Promise<SelfVideoPreviewResponseDto> {
+	return await $fetch<SelfVideoPreviewResponseDto>(`${VIDEO_API_URI}/self/preview`, {
+		method: "POST",
+		body: request,
+		credentials: "include",
+		retry: 0,
+		ignoreResponseError: true,
+		signal,
+	});
+}
+
+/**
+ * 放弃本人被打回的修订。
+ * @param request - 稿件版本及可选的换源分 P。
+ * @returns 放弃修订的结果。
+ */
+export async function discardSelfVideoRevision(request: DiscardSelfVideoRevisionRequestDto): Promise<EditVideoResponseDto> {
+	return await $fetch<EditVideoResponseDto>(`${VIDEO_API_URI}/self/discardRevision`, {
+		method: "POST",
+		body: request,
+		credentials: "include",
+		retry: 0,
+		ignoreResponseError: true,
+	});
 }
 
 /**
@@ -325,42 +362,16 @@ export async function commitVideo(uploadVideoRequest: UploadVideoRequestDto): Pr
 }
 
 /**
- * 删除一个视频
- * @param deleteVideoRequest - 删除一个视频的请求载荷
- * @returns 删除一个视频的请求响应
- */
-export async function deleteVideo(deleteVideoRequest: DeleteVideoRequestDto): Promise<DeleteVideoResponseDto> {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	return await DELETE(`${VIDEO_API_URI}/delete`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
-}
-
-/**
  * 删除当前登录用户自己上传的视频，权限由后端根据登录身份验证。
  * @param deleteVideoRequest - 要删除的视频 ID。
  * @returns 删除结果。
  */
-export async function deleteSelfVideo(deleteVideoRequest: DeleteVideoRequestDto): Promise<DeleteVideoResponseDto> {
-	return await DELETE(`${VIDEO_API_URI}/deleteSelf`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
-}
-
-/**
- * 获取待审核视频列表
- * @param headerCookie  - 从客户端发起 SSR 请求时传递的 Header 中的 Cookie 部分，在 SSR 时将其转交给后端 API
- * @returns 获取待审核视频列表的请求响应
- */
-export const getPendingReviewVideo = async (headerCookie: { cookie?: string | undefined }): Promise<PendingReviewVideoResponseDto> => {
-	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const result = await $fetch(`${VIDEO_API_URI}/pending`, { headers: headerCookie, credentials: "include" });
-	return result as PendingReviewVideoResponseDto;
-};
-
-/**
- * 通过一个待审核视频
- * @param approvePendingReviewVideoRequest - 通过一个待审核视频的请求载荷
- * @returns 通过一个待审核视频的请求响应
- */
-export async function approvePendingReviewVideo(approvePendingReviewVideoRequest: ApprovePendingReviewVideoRequestDto): Promise<ApprovePendingReviewVideoResponseDto> {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	return await POST(`${VIDEO_API_URI}/pending/approved`, approvePendingReviewVideoRequest, { credentials: "include" }) as ApprovePendingReviewVideoResponseDto;
+export async function deleteSelfVideo(deleteVideoRequest: SelfVideoMutationRequestDto): Promise<DeleteVideoResponseDto> {
+	return await $fetch<DeleteVideoResponseDto>(`${VIDEO_API_URI}/deleteSelf`, {
+		method: "DELETE",
+		body: deleteVideoRequest,
+		credentials: "include",
+		retry: 0,
+		ignoreResponseError: true,
+	});
 }

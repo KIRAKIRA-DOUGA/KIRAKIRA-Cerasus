@@ -4,6 +4,7 @@
 	import { ScrollContainer } from "#components";
 
 	definePageMeta({
+		key: route => route.path,
 		layout: {
 			props: {
 				flatAppBar: true,
@@ -91,8 +92,7 @@
 
 			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
-			const hasPlayablePart = videoData?.videoPart?.some(part => part.link);
-			if (videoData?.title && (hasPlayablePart || isBlockedByUploader.value))
+			if (videoData?.title)
 				videoDetails.value = {
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
@@ -112,12 +112,13 @@
 			handleError(t("toast.video_no_id"));
 	}
 
-	watch(() => kvid, fetchVideoData);
+	if (import.meta.server)
+		useResponseHeader("Cache-Control").value = "private, no-store";
 	await fetchVideoData();
 
-	useHead({
+	useHead(() => ({
 		title: title.value,
-		meta: [
+		meta: videoDetails.value ? [
 			{ property: "og:type", content: "video" },
 			{ property: "og:title", content: title },
 			{ property: "og:description", content: videoDetails.value?.description },
@@ -127,15 +128,16 @@
 			{ name: "twitter:title", content: title },
 			{ name: "twitter:description", content: videoDetails.value?.description },
 			{ name: "twitter:image", content: videoDetails.value?.image },
-		],
-	});
+		] : [{ name: "robots", content: "noindex" }],
+	}));
 
 	const [DefineComments, Comments] = createReusableTemplate();
 	const [DefineDanmakus, Danmakus] = createReusableTemplate();
 </script>
 
 <template>
-	<div class="container" :class="{ playing }">
+	<ContentUnavailable v-if="!videoDetails" icon="visibility_off" :title="$t('video_review.content_unavailable')" page />
+	<div v-else class="container" :class="{ playing }">
 		<DefineComments>
 			<ClientOnly>
 				<LazyCreationComments :videoId="kvid" :editable="!isBlockedByUploader" />

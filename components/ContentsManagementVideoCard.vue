@@ -6,11 +6,14 @@
 
 <script lang="ts">
 	/** 内容管理视频卡片的视频状态。 */
-	export type ContentsManagementVideoStatus = "published" | "processing" | "failed" | "under_review" | "rejected";
+	export type ContentsManagementVideoStatus = "published" | "processing" | "failed" | "under_review" | "rejected" | "locked";
 </script>
 
 <script setup lang="ts">
+	import type { SelfVideoReviewDto } from "../composables/api/Video/VideoControllerDto";
+
 	const { t } = useI18n();
+	const formatReviewReason = useVideoReviewReason();
 
 	const props = defineProps<{
 		videoId: number;
@@ -29,8 +32,8 @@
 		duration?: Duration;
 		/** 视频状态，未传入或为已发布时不显示状态标签。 */
 		status?: ContentsManagementVideoStatus;
-		/** 审核未通过原因，仅在审核未通过状态时作为提示显示。 */
-		rejectReason?: string;
+		/** 稿件审核及版本信息。 */
+		review?: SelfVideoReviewDto;
 		/** 已完成基础档转码的分 P 数量。 */
 		readyPartCount?: number;
 		/** 总分 P 数量。 */
@@ -42,7 +45,39 @@
 	}>();
 	const emits = defineEmits<{
 		deleted: [videoId: number];
+		refresh: [];
 	}>();
+
+	const isLocked = computed(() => props.review?.isLocked || props.status === "locked");
+	const isPublished = computed(() => props.review?.reviewStatus === "approved" || props.status === "published");
+	const isPubliclyAvailable = computed(() => isPublished.value && !isLocked.value);
+	const editRoute = computed(() => `/contents-management/edit/video/kv${props.videoId}`);
+	const detailsRoute = computed(() => isPubliclyAvailable.value ? `/video/kv${props.videoId}` : editRoute.value);
+	const needsSourceReplacement = computed(() => props.status === "failed" || props.review?.hasFailedReviewAsset);
+	const reviewReasons = computed(() => {
+		const review = props.review;
+		const reasons: string[] = [];
+		if (review?.lockReason) reasons.push(review.lockReason);
+		if (props.status === "rejected")
+			reasons.push(...formatReviewReason({
+				reasonCodes: review?.rejectReasonCodes,
+				reasonSnapshot: review?.rejectReasonSnapshot,
+				reasonDetail: review?.rejectReasonDetail,
+			}));
+		if (review?.hasRejectedRevision)
+			reasons.push(...formatReviewReason(review.pendingRevision?.reason));
+		for (const part of props.partStatuses ?? []) {
+			const partReasons = formatReviewReason({
+				reasonCodes: part.rejectReasonCodes,
+				reasonSnapshot: part.rejectReasonSnapshot,
+				reasonDetail: part.rejectReasonDetail,
+			});
+			partReasons.push(...formatReviewReason(part.pendingAssetReason));
+			for (const reason of partReasons)
+				reasons.push(t("video_review.part_reason", [part.videoPartTitle, reason]));
+		}
+		return [...new Set(reasons)];
+	});
 
 	type VideoStatusMeta = {
 		/** 语义色板类名。 */
@@ -74,6 +109,7 @@
 	const isTierProcessing = computed(() => props.status !== "processing" && props.status !== "failed" && tierStates.value.some(({ state }) => state === "queued" || state === "processing"));
 
 	const visibleTiers = computed(() => {
+		if (isLocked.value) return [];
 		if (props.status === "processing" || props.status === "failed" || isTierProcessing.value)
 			return tierStates.value;
 		if (!props.status || props.status === "published" || props.status === "under_review")
@@ -84,6 +120,10 @@
 	const statusBadges = computed<VideoStatusMeta[]>(() => {
 		const badges: VideoStatusMeta[] = [];
 		const partDetail = props.totalPartCount !== undefined && props.totalPartCount > 1 ? t("video_status.part_count", [props.readyPartCount ?? 0, props.totalPartCount]) : undefined;
+		if (isLocked.value)
+			return [{ color: "red", label: t("video_status.locked"), icon: "lock" }];
+		if (isPublished.value)
+			badges.push({ color: "blue", label: t("video_status.published"), icon: "check" });
 		switch (props.status) {
 			case "under_review":
 				badges.push({
@@ -97,7 +137,6 @@
 					color: "red",
 					label: t("video_status.rejected"),
 					icon: "gavel",
-					tooltip: props.rejectReason?.trim() || undefined,
 				});
 				break;
 			default:
@@ -109,7 +148,14 @@
 				label: t("video_status.parts_under_review", [props.pendingPartCount]),
 				icon: "gavel",
 			});
-		if (props.status === "failed")
+		const rejectedPartCount = props.review?.rejectedPartCount ?? 0;
+		if (isPublished.value && rejectedPartCount > 0)
+			badges.push({ color: "red", label: t("video_status.parts_rejected", [rejectedPartCount]), icon: "gavel" });
+		if (isPublished.value && props.review?.hasPendingRevision)
+			badges.push({ color: "yellow", label: t("video_status.revision_pending"), icon: "gavel" });
+		if (isPublished.value && props.review?.hasRejectedRevision)
+			badges.push({ color: "red", label: t("video_status.revision_rejected"), icon: "gavel" });
+		if (needsSourceReplacement.value)
 			badges.push({
 				color: "red",
 				label: t("video_status.failed"),
@@ -128,14 +174,28 @@
 
 	const flyoutDeleteConfirm = ref<FlyoutModel>();
 	const isDeleting = ref(false);
+	let lastDelete: { reviewVersion: number; requestId: string } | undefined;
 
 	/** 删除成功后通知列表移除视频；失败时保留确认框以便重试。 */
 	async function deleteVideo() {
-		if (isDeleting.value) return;
+		if (isDeleting.value || isLocked.value) return;
+		const reviewVersion = props.review?.reviewVersion;
+		if (reviewVersion === undefined) {
+			emits("refresh");
+			return;
+		}
+		if (lastDelete?.reviewVersion !== reviewVersion)
+			lastDelete = { reviewVersion, requestId: crypto.randomUUID() };
 		isDeleting.value = true;
 		try {
-			const result = await api.video.deleteSelfVideo({ videoId: props.videoId });
+			const result = await api.video.deleteSelfVideo({ videoId: props.videoId, ...lastDelete });
 			if (!result?.success) {
+				if (result?.code === "VIDEO_LOCKED" || result?.code === "VERSION_CONFLICT") {
+					flyoutDeleteConfirm.value = undefined;
+					useToast(t(result.code === "VIDEO_LOCKED" ? "video_review.locked_message" : "video_review.conflict"), "warning");
+					emits("refresh");
+					return;
+				}
 				useToast(t("toast.video_delete_failed"), "error");
 				return;
 			}
@@ -165,7 +225,7 @@
 			</div>
 		</DefineCountItem>
 		<div class="info">
-			<LocaleLink v-ripple :to="`/video/kv${videoId}`" class="cover-wrapper lite">
+			<LocaleLink v-ripple :to="detailsRoute" class="cover-wrapper lite">
 				<NuxtImg
 					v-if="image"
 					:provider="environment.cloudflareImageProvider"
@@ -184,7 +244,7 @@
 			</LocaleLink>
 			<div class="text-wrapper">
 				<div class="header">
-					<LocaleLink :to="`/video/kv${videoId}`" class="title lite">{{ title }}</LocaleLink>
+					<LocaleLink :to="detailsRoute" class="title lite">{{ title }}</LocaleLink>
 					<p class="date"><DateTime :dateTime="date ?? null" showTime /></p>
 					<div v-if="statusBadges.length > 0 || visibleTiers.length > 0" class="status-badges">
 						<template v-for="badge in statusBadges" :key="badge.label">
@@ -212,6 +272,10 @@
 							<span>{{ tier.toUpperCase() }}</span>
 						</span>
 					</div>
+					<ul v-if="reviewReasons.length > 0" class="review-reasons">
+						<li v-for="reason in reviewReasons" :key="reason">{{ reason }}</li>
+					</ul>
+					<p v-if="needsSourceReplacement && !isLocked" class="review-reasons">{{ $t("video_review.failed_message") }}</p>
 				</div>
 				<p class="counts">
 					<CountItem v-if="viewCount !== undefined" icon="play" :value="viewCount" />
@@ -224,12 +288,13 @@
 			</div>
 		</div>
 		<div class="actions">
-			<SoftButton icon="edit" :href="`/contents-management/edit/video/kv${videoId}`" :active="false" />
-			<SoftButton icon="delete" @click="e => flyoutDeleteConfirm = [e, 'y']" />
+			<SoftButton v-if="isLocked" v-tooltip:bottom="$t('video_review.view_details')" icon="visibility" :href="editRoute" :active="false" />
+			<SoftButton v-else v-tooltip:bottom="$t(status === 'rejected' ? 'video_review.resubmit' : 'edit_video')" icon="edit" :href="editRoute" :active="false" />
+			<SoftButton icon="delete" :disabled="isLocked || review?.reviewVersion === undefined" @click="e => flyoutDeleteConfirm = [e, 'y']" />
 			<FlyoutConfirm v-model="flyoutDeleteConfirm" :title="$t('confirm.delete_video.title')" icon="delete">
 				{{ $t('confirm.delete_video.content', [title]) }}
 				<template #footer>
-					<Button @click="deleteVideo" severity="danger" :loading="isDeleting" :disabled="isDeleting">{{ $t('delete') }}</Button>
+					<Button @click="deleteVideo" severity="danger" :loading="isDeleting" :disabled="isDeleting || isLocked">{{ $t('delete') }}</Button>
 				</template>
 			</FlyoutConfirm>
 		</div>
@@ -368,6 +433,13 @@
 		flex-wrap: wrap;
 		gap: 6px;
 		margin-top: 4px;
+	}
+
+	.review-reasons {
+		margin-block: 2px;
+		font-size: 12px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	@mixin status-chip {

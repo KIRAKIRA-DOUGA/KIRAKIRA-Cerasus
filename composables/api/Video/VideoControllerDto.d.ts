@@ -69,6 +69,8 @@ export type UploadVideoResponseDto = {
  * 编辑视频时单个分 P 的期望数据
  */
 export type EditVideoPartDto = {
+	/** 已有分 P 的稳定 ID。 */
+	partId?: string;
 	/** 视频分 P 标题 */
 	videoPartTitle: string;
 	/** R2 上传返回的素材 ID，新增分 P 时必填 */
@@ -83,6 +85,10 @@ export type EditVideoPartDto = {
 export type EditVideoRequestDto = Omit<UploadVideoRequestDto, "videoPart" | "uploaderId" | "duration"> & {
 	/** 视频 ID (KVID) */
 	videoId: number;
+	/** 开始编辑时的审核版本。 */
+	reviewVersion: number;
+	/** 此次修改的幂等键。 */
+	requestId: string;
 	/** 期望的分 P 最终顺序，省略时表示不修改分 P */
 	videoPart?: EditVideoPartDto[];
 };
@@ -90,7 +96,7 @@ export type EditVideoRequestDto = Omit<UploadVideoRequestDto, "videoPart" | "upl
 /**
  * 编辑视频信息的请求响应
  */
-export type EditVideoResponseDto = UploadVideoResponseDto & {};
+export type EditVideoResponseDto = UploadVideoResponseDto & { code?: string; reviewVersion?: number };
 
 /**
  * 展示视频卡片需要的返回参数
@@ -235,12 +241,15 @@ export type UploaderGetVideoByKvidResponseDto = {
 	/** 附加的文本消息 */
 	message?: string;
 	/** 请求到的视频的数据 */
-	video?: Omit<VideoInfo, "videoPart"> & {
+	video?: Omit<VideoInfo, "videoPart"> & SelfVideoReviewDto & {
 		/** 视频分 P 数据，创作者可见待审核分 P 及素材标识 */
-		videoPart: (VideoPartDto & {
-			/** 该分 P 是否待审核？ */
-			pendingReview?: boolean;
-		})[];
+		videoPart: (VideoPartDto & SelfVideoPartReviewDto)[];
+		/** 元数据修订及其完整拟用值。 */
+		pendingRevision?: Pick<EditVideoRequestDto, "title" | "image" | "description" | "videoTagList" | "videoCategory" | "copyright" | "originalAuthor" | "originalLink" | "pushToFeed" | "ensureOriginal"> & {
+			status: "pending" | "rejected";
+			reason?: VideoReviewReasonDto;
+			submittedAt?: number;
+		};
 		/** 原作者 */
 		originalAuthor?: string;
 		/** 原视频链接 */
@@ -262,14 +271,79 @@ export type VideoTierState = "queued" | "processing" | "ready" | "skipped" | "fa
 /**
  * 创作者视角下稿件的发布与处理状态
  */
-export type SelfVideoPublishStatus = "transcoding" | "transcode_failed" | "pending_review" | "published";
+export type SelfVideoPublishStatus = "locked" | "rejected" | "transcoding" | "transcode_failed" | "pending_review" | "published";
+
+export type VideoReviewStatus = "pending" | "approved" | "rejected";
+
+export type VideoReviewReasonDto = {
+	reasonCodes?: string[];
+	reasonSnapshot?: Record<string, Record<string, string>>;
+	reasonDetail?: string;
+};
+
+type SelfVideoReviewRejectionDto = {
+	rejectReasonCodes?: VideoReviewReasonDto["reasonCodes"];
+	rejectReasonSnapshot?: VideoReviewReasonDto["reasonSnapshot"];
+	rejectReasonDetail?: VideoReviewReasonDto["reasonDetail"];
+};
+
+export type SelfVideoReviewDto = SelfVideoReviewRejectionDto & {
+	reviewStatus?: VideoReviewStatus;
+	reviewVersion?: number;
+	isLocked?: boolean;
+	lockReason?: string;
+	rejectedPartCount?: number;
+	hasPendingRevision?: boolean;
+	hasRejectedRevision?: boolean;
+	hasFailedReviewAsset?: boolean;
+	pendingRevision?: { reason?: VideoReviewReasonDto };
+};
+
+export type SelfVideoPartReviewDto = SelfVideoReviewRejectionDto & {
+	pendingReview?: boolean;
+	reviewStatus?: VideoReviewStatus;
+	processingState?: "ready" | "waiting" | "failed";
+	pendingAssetId?: string;
+	pendingAssetStatus?: "pending" | "rejected";
+	pendingAssetReason?: VideoReviewReasonDto;
+	pendingProcessingState?: SelfVideoPartReviewDto["processingState"];
+};
+
+export type SelfVideoMutationRequestDto = {
+	videoId: number;
+	reviewVersion: number;
+	requestId: string;
+};
+
+export type DiscardSelfVideoRevisionRequestDto = SelfVideoMutationRequestDto & {
+	partId?: string;
+};
+
+export type SelfVideoPreviewSlot = "current" | "pending";
+
+export type SelfVideoPreviewRequestDto = {
+	videoId: number;
+	partId: string;
+	slot: SelfVideoPreviewSlot;
+	reviewVersion: number;
+};
+
+export type SelfVideoPreviewResponseDto = {
+	success: boolean;
+	code?: string;
+	link?: string;
+	expiresAt?: number;
+	format?: "dash" | "mp4";
+};
 
 /**
  * 创作者单个分 P 的状态摘要
  */
-export type SelfVideoPartStatusDto = {
+export type SelfVideoPartStatusDto = SelfVideoPartReviewDto & {
 	/** 分 P ID */
 	id: number;
+	/** 稳定的分 P ID。 */
+	partId?: string;
 	/** 视频分 P 标题 */
 	videoPartTitle: string;
 	/** 素材整体处理状态 */
@@ -278,14 +352,12 @@ export type SelfVideoPartStatusDto = {
 	readyTiers: VideoTierName[];
 	/** 各分辨率档位当前处理状态 */
 	tiers?: Partial<Record<VideoTierName, VideoTierState>>;
-	/** 该分 P 是否待审核？ */
-	pendingReview?: boolean;
 };
 
 /**
  * 创作者本人稿件状态列表中的单个稿件信息
  */
-export type SelfVideoItemDto = {
+export type SelfVideoItemDto = SelfVideoReviewDto & {
 	/** 视频 ID (KVID) */
 	videoId: number;
 	/** 视频标题 */
@@ -560,14 +632,6 @@ export type SearchVideoByVideoTagIdRequestDto = {
 export type SearchVideoByVideoTagIdResponseDto = ThumbVideoResponseDto & {};
 
 /**
- * 删除一个视频的请求载荷
- */
-export type DeleteVideoRequestDto = {
-	/** 视频 ID (KVID) */
-	videoId: number;
-};
-
-/**
  * 删除一个视频的请求响应
  */
 export type DeleteVideoResponseDto = {
@@ -575,38 +639,6 @@ export type DeleteVideoResponseDto = {
 	success: boolean;
 	/** 附加的文本消息 */
 	message?: string;
-};
-
-/**
- * 等待被审核的视频列表
- */
-export type PendingReviewVideoResponseDto = Omit<ThumbVideoResponseDto, "videos"> & {
-	/** 含分 P 预览链接的待审核视频 */
-	videos: (ThumbVideoResponseDto["videos"][number] & {
-		/** 待审核分 P 预览链接 */
-		videoPart: (VideoPartDto & {
-			/** 该分 P 是否待审核？ */
-			pendingReview?: boolean;
-		})[];
-		/** 视频本身是否待审核？ false 表示仅有新增分 P 待审核 */
-		pendingReview: boolean;
-	})[];
-};
-
-/**
- * 通过一个待审核视频的请求载荷
- */
-export type ApprovePendingReviewVideoRequestDto = {
-	/** 视频 ID (KVID) */
-	videoId: number;
-};
-
-/**
- * 通过一个待审核视频的请求响应
- */
-export type ApprovePendingReviewVideoResponseDto = {
-	/** 请求是否成功，成功返回 true，否则返回 false */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
+	/** 创作者删除失败的原因。 */
+	code?: string;
 };
