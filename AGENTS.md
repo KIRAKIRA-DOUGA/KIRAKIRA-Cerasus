@@ -91,6 +91,13 @@ JSDoc 中所有的@标签必须使用统一的名称，例如应该使用 `@retu
 
 请在本地浏览器中测试变更后的流程，并使用 `/dev/components` 检查可复用 UI。独立的 `plugins/postcss/*.test.ts` 脚本可用于输出并检查 PostCSS 插件转换后的 CSS。
 
+### 视频播放器
+
+- 播放内核位于 `helpers/player/`：默认使用 Shaka（MSE），浏览器无法通过 MSE 播放 AV1 时自动切换到 `helpers/player/soft/` 中的软解内核（dav1d WebAssembly + WebGL2 + WebCodecs 音频，视频解码与渲染在 `workers/player/video.ts` 中运行）。在页面地址后添加 `?player-engine=soft` 或 `?player-engine=shaka` 可强制指定内核。
+- dav1d WebAssembly 产物位于 `public/dav1d/<版本>/`，由 `scripts/dav1d/build.sh` 构建（需要 emsdk、meson、ninja，具体版本见脚本顶部注释）。
+- 跨源隔离（COOP/COEP）由 `server/middleware/cross-origin-isolation.ts` 控制，模式通过环境变量 `NUXT_PUBLIC_CROSS_ORIGIN_ISOLATION`（`off`、`report-only`、`enforce`）切换，默认值见 `nuxt.config.ts` 中的 `runtimeConfig.public.crossOriginIsolation`。软解内核仅在 `enforce` 模式下启用多线程。
+- 使用自动化浏览器测试播放时，请确保标签页处于前台，否则 MediaSource 与 `requestAnimationFrame` 会被浏览器暂停。
+
 ## 提交与拉取请求
 
 请使用*约定式提交*格式，例如 `fix(search): disable auto focus`。Husky 会通过 Commitlint 检查提交信息。目标分支为 `develop`，描述变更内容及验证方式，并在适用时关联或关闭相关议题。如有可见的 UI 变更，请附上截图以便审查。
