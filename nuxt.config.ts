@@ -85,6 +85,11 @@ export default defineNuxtConfig({
 	],
 
 	vite: {
+		server: {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+			},
+		},
 		plugins: [
 			docsLoader(),
 			vitePluginScssVariables(),
@@ -169,6 +174,14 @@ export default defineNuxtConfig({
 		assetsInclude: [
 			"**/*.vtt",
 		],
+	},
+
+	routeRules: {
+		"/_nuxt/**": {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+			},
+		},
 	},
 
 	nitro: {
@@ -357,6 +370,7 @@ export default defineNuxtConfig({
 
 	runtimeConfig: {
 		public: {
+			crossOriginIsolation: "enforce",
 			gitBranch: process.env.VERCEL_GIT_COMMIT_REF,
 			gitCommit: process.env.VERCEL_GIT_COMMIT_SHA,
 		},
