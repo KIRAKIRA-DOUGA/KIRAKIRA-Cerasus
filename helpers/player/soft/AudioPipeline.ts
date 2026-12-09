@@ -1,5 +1,17 @@
 import type { DemuxedPacket } from "./demux";
 
+/** 暂停/恢复时的音量淡变时长（秒），避免硬切引起爆音或 CoreAudio 尾音重复。 */
+const FADE_DURATION_SECONDS = 0.015;
+/** 暂停前等待淡出到达音频输出缓冲区的延迟（毫秒）。 */
+const SUSPEND_DELAY_MS = 25;
+
+/** 支持 Web Audio Session API 的 Navigator 扩展。 */
+interface NavigatorWithAudioSession extends Navigator {
+	audioSession?: {
+		type: "auto" | "playback" | "transient" | "transient-solo" | "ambient" | "play-and-record";
+	};
+}
+
 /** 音频时钟锚点。 */
 interface AudioAnchor {
 	mediaTime: number;
@@ -22,12 +34,17 @@ export class AudioPipeline {
 	private unlockListener: (() => void) | undefined;
 	private outputSerial = Promise.resolve();
 	private running = false;
+	private pausedMediaTime: number | undefined;
+	private stateToken = 0;
+	private suspendTimeout: Timeout | undefined;
+	private suspendResolve: (() => void) | undefined;
 
 	/**
 	 * 当前媒体时钟（秒）。
 	 */
 	get currentTime() {
-		if (!this.context || !this.running) return this.anchor.mediaTime;
+		if (!this.context) return this.anchor.mediaTime;
+		if (!this.running) return this.pausedMediaTime ?? this.anchor.mediaTime;
 		const latency = this.context.outputLatency || this.context.baseLatency || 0;
 		return this.anchor.mediaTime + Math.max(0, this.context.currentTime - latency - this.anchor.contextTime) * this.anchor.rate;
 	}
@@ -47,19 +64,69 @@ export class AudioPipeline {
 	}
 
 	/**
+	 * 将 iOS Safari 的音频会话切换为媒体播放模式，避免被物理静音开关屏蔽。
+	 */
+	private enablePlaybackAudioSession() {
+		const session = (navigator as NavigatorWithAudioSession).audioSession;
+		if (!session || session.type === "playback") return;
+		try {
+			session.type = "playback";
+		} catch {
+			/* 部分浏览器或受限上下文不支持修改 audioSession，忽略即可。 */
+		}
+	}
+
+	/**
+	 * 计算当前目标增益。
+	 * @returns 目标增益值。
+	 */
+	private targetGain() {
+		return this.mutedValue ? 0 : this.volumeValue;
+	}
+
+	/**
+	 * 取消尚未执行的延迟挂起定时器。
+	 */
+	private clearSuspendTimeout() {
+		clearTimeout(this.suspendTimeout);
+		this.suspendTimeout = undefined;
+		this.suspendResolve?.();
+		this.suspendResolve = undefined;
+	}
+
+	/**
+	 * 将输出增益从当前值平滑淡入到目标音量。
+	 * @param context - 当前 AudioContext。
+	 */
+	private fadeIn(context: AudioContext) {
+		if (!this.gain) return;
+		const now = context.currentTime;
+		const target = this.targetGain();
+		const current = Math.min(target, Math.max(0, this.gain.gain.value));
+		this.gain.gain.cancelScheduledValues(now);
+		this.gain.gain.setValueAtTime(current, now);
+		this.gain.gain.linearRampToValueAtTime(target, now + FADE_DURATION_SECONDS);
+	}
+
+	/**
 	 * 创建 AudioContext，并注册用户手势解锁监听。
 	 * @returns AudioContext。
 	 */
 	private ensureContext() {
+		this.enablePlaybackAudioSession();
 		if (this.context) return this.context;
 		const context = new AudioContext({ latencyHint: "interactive" });
 		this.context = context;
 		this.gain = context.createGain();
 		this.gain.connect(context.destination);
 		this.applyVolume();
-		const unlock = () => { if (this.running) void context.resume().catch(() => undefined); };
+		const unlock = () => {
+			this.enablePlaybackAudioSession();
+			if (this.running && context.state !== "running") void context.resume().catch(() => undefined);
+		};
 		this.unlockListener = unlock;
 		document.addEventListener("pointerdown", unlock, { capture: true, passive: true });
+		document.addEventListener("touchend", unlock, { capture: true, passive: true });
 		document.addEventListener("keydown", unlock, { capture: true });
 		return context;
 	}
@@ -68,7 +135,10 @@ export class AudioPipeline {
 	 * 应用音量与静音状态。
 	 */
 	private applyVolume() {
-		if (this.gain) this.gain.gain.value = this.mutedValue ? 0 : this.volumeValue;
+		if (!this.gain || !this.context) return;
+		const now = this.context.currentTime;
+		this.gain.gain.cancelScheduledValues(now);
+		this.gain.gain.setValueAtTime(this.running ? this.targetGain() : 0, now);
 	}
 
 	/**
@@ -96,6 +166,8 @@ export class AudioPipeline {
 	 */
 	reset(mediaTime: number, rate: number) {
 		this.generation++;
+		this.stateToken++;
+		this.clearSuspendTimeout();
 		this.stopScheduled();
 		if (this.decoder) {
 			try { this.decoder.reset(); } catch { /* 已关闭的解码器忽略。 */ }
@@ -103,6 +175,12 @@ export class AudioPipeline {
 		}
 		const context = this.ensureContext();
 		this.running = false;
+		this.pausedMediaTime = mediaTime;
+		if (this.gain) {
+			const now = context.currentTime;
+			this.gain.gain.cancelScheduledValues(now);
+			this.gain.gain.setValueAtTime(0, now);
+		}
 		this.anchor = { mediaTime, contextTime: context.currentTime, rate };
 		this.lastScheduledMediaTime = mediaTime;
 		void context.suspend();
@@ -198,8 +276,19 @@ export class AudioPipeline {
 	 */
 	async play() {
 		const context = this.ensureContext();
+		const token = ++this.stateToken;
+		this.clearSuspendTimeout();
+		this.pausedMediaTime = undefined;
 		this.running = true;
+		this.enablePlaybackAudioSession();
+		if (this.gain && context.state !== "running") {
+			const now = context.currentTime;
+			this.gain.gain.cancelScheduledValues(now);
+			this.gain.gain.setValueAtTime(0, now);
+		}
 		await context.resume();
+		if (token !== this.stateToken || this.context !== context) return;
+		this.fadeIn(context);
 	}
 
 	/**
@@ -207,19 +296,48 @@ export class AudioPipeline {
 	 */
 	async resumeFromAnchor() {
 		const context = this.ensureContext();
+		const token = ++this.stateToken;
+		this.clearSuspendTimeout();
+		this.pausedMediaTime = undefined;
 		this.anchor = { ...this.anchor, contextTime: context.currentTime };
 		this.running = true;
+		this.enablePlaybackAudioSession();
+		if (this.gain && context.state !== "running") {
+			const now = context.currentTime;
+			this.gain.gain.cancelScheduledValues(now);
+			this.gain.gain.setValueAtTime(0, now);
+		}
 		await context.resume();
+		if (token !== this.stateToken || this.context !== context) return;
+		this.fadeIn(context);
 	}
 
 	/**
-	 * 暂停播放，冻结 AudioContext 时钟。
+	 * 暂停播放，先淡出音量再冻结 AudioContext 时钟，避免截断或重放尾音。
 	 */
 	async pause() {
 		if (!this.context) return;
-		this.anchor = { mediaTime: this.currentTime, contextTime: this.context.currentTime, rate: this.anchor.rate };
+		const context = this.context;
+		const token = ++this.stateToken;
+		this.clearSuspendTimeout();
+		this.pausedMediaTime = this.currentTime;
 		this.running = false;
-		await this.context.suspend();
+		if (this.gain && context.state === "running") {
+			const now = context.currentTime;
+			this.gain.gain.cancelScheduledValues(now);
+			this.gain.gain.setValueAtTime(Math.max(0, this.gain.gain.value), now);
+			this.gain.gain.linearRampToValueAtTime(0, now + FADE_DURATION_SECONDS);
+			await new Promise<void>(resolve => {
+				this.suspendResolve = resolve;
+				this.suspendTimeout = setTimeout(() => {
+					this.suspendTimeout = undefined;
+					this.suspendResolve = undefined;
+					resolve();
+				}, SUSPEND_DELAY_MS);
+			});
+			if (token !== this.stateToken || this.context !== context) return;
+		}
+		if (context.state === "running") await context.suspend();
 	}
 
 	/**
@@ -236,9 +354,12 @@ export class AudioPipeline {
 	 */
 	async close() {
 		this.generation++;
+		this.stateToken++;
+		this.clearSuspendTimeout();
 		this.stopScheduled();
 		if (this.unlockListener) {
 			document.removeEventListener("pointerdown", this.unlockListener, { capture: true });
+			document.removeEventListener("touchend", this.unlockListener, { capture: true });
 			document.removeEventListener("keydown", this.unlockListener, { capture: true });
 		}
 		if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
