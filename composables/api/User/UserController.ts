@@ -1,4 +1,5 @@
-import { GET, POST, uploadFile2CloudflareImages } from "api/Common";
+import { GET, POST } from "api/Common";
+import { uploadUserImage } from "../Video/CosUpload";
 import type {
 	AdminClearUserInfoRequestDto,
 	AdminClearUserInfoResponseDto, AdminGetUserInfoResponseDto,
@@ -17,7 +18,6 @@ import type {
 	DeleteUserEmailAuthenticatorRequestDto,
 	DeleteUserEmailAuthenticatorResponseDto, ForgotPasswordRequestDto, ForgotPasswordResponseDto, GetBlockedUserResponseDto, GetMyInvitationCodeResponseDto,
 	GetSelfUserInfoByUuidRequestDto, GetSelfUserInfoByUuidResponseDto,
-	GetUserAvatarUploadSignedUrlResponseDto,
 	GetUserBootstrapDataByHintRequestDto,
 	GetUserBootstrapDataByHintResponseDto,
 	GetUserInfoByUidRequestDto, GetUserInfoByUidResponseDto, GetUserSettingsRequestDto,
@@ -227,29 +227,11 @@ export async function userLogout(props: { appSettingsStore: AppSettingsStoreType
 }
 
 /**
- * 更新用户头像：获取用于用户上传头像的预签名 URL, 上传限时 60 秒
- * @returns - 获取用户头像上传的预签名 URL 的请求响应
+ * 上传头像并返回 COS 成品地址。
+ * @param avatar - 裁剪后的头像。
+ * @returns 可用于保存用户资料的图片地址。
  */
-export const getUserAvatarUploadSignedUrl = async (): Promise<GetUserAvatarUploadSignedUrlResponseDto> => {
-	return await GET(`${USER_API_URI}/avatar/preUpload`, { credentials: "include" }) as GetUserAvatarUploadSignedUrlResponseDto;
-};
-
-/**
- * 根据预签名 URL 上传用户头像
- * @param fileName - 头像文件名
- * @param avatarBlobData - 用 Blob 编码的用户头像文件
- * @param signedUrl - 预签名 URL
- * @returns - 是否上传成功，成功返回 true，失败返回 false
- */
-export const uploadUserAvatar = async (fileName: string, avatarBlobData: Blob, signedUrl: string): Promise<boolean> => {
-	try {
-		await uploadFile2CloudflareImages(fileName, signedUrl, avatarBlobData, 60000);
-		return true;
-	} catch (error) {
-		console.error("ERROR", "Failed to upload avatar:", error, { avatarBlobData, signedUrl });
-		return false;
-	}
-};
+export const uploadUserAvatar = (avatar: Blob): Promise<string> => uploadUserImage("avatar", avatar);
 
 /**
  * 获取用户设置，如果传入了 getUserSettingsRequest 且为提供 cookie（uid, token），则使用 getUserSettingsRequest 中的参数

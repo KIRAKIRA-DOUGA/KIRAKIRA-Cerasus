@@ -228,7 +228,7 @@
 			<LocaleLink v-ripple :to="detailsRoute" class="cover-wrapper lite">
 				<NuxtImg
 					v-if="image"
-					:provider="environment.cloudflareImageProvider"
+					provider="cos"
 					:src="image"
 					alt="cover"
 					class="cover"

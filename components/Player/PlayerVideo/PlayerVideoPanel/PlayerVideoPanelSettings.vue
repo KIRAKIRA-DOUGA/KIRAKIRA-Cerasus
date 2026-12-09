@@ -113,7 +113,7 @@
 										<NuxtImg
 											class="filter-card"
 											:class="new VariableName(filter).kebab"
-											:provider="thumbnail ? environment.cloudflareImageProvider : undefined"
+											:provider="thumbnail ? 'cos' : undefined"
 											:src="thumbnail || '/static/images/thumbnail.png'"
 											:alt="`preview-${$t(`player.filter.${new VariableName(filter).snake}`)}`"
 											:draggable="false"

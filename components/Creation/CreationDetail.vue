@@ -108,7 +108,7 @@
 			const IMAGE_MAX_WIDTH = 999999;
 			// @ts-expect-error
 			// WARN: 上游已知问题：provider 类型只支持 ipx 的问题：https://github.com/nuxt/image/issues/2174
-			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: environment.cloudflareImageProvider }), "_blank");
+			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: "cos" }), "_blank");
 		} else useToast(t("toast.something_went_wrong"), "error");
 	}
 

@@ -280,24 +280,7 @@ export default defineNuxtConfig({
 	image: {
 		format: ["avif", "webp"], // 只适用于 <NuxtPicture>，对 <NuxtImg> 无效。
 		providers: {
-			cloudflareProd: {
-				name: "cloudflare-prod", // optional value to overrider provider name
-				provider: "./providers/nuxt-image/cloudflare-images.ts", // Path to custom provider
-				options: {
-					// ... provider options
-					baseURL: "https://kirafile.com",
-					accountHash: "Gyz90amG54C4b_dtJiRpYg",
-				},
-			},
-			cloudflareStg: {
-				name: "cloudflare-stg", // optional value to overrider provider name
-				provider: "./providers/nuxt-image/cloudflare-images.ts", // Path to custom provider
-				options: {
-					// ... provider options
-					baseURL: "https://kirakira-image.starcitizen.rip",
-					accountHash: "nLUFLrrgVwzQdEx8eL5BaA",
-				},
-			},
+			cos: { provider: "./providers/nuxt-image/cos.ts" },
 		},
 	},
 

@@ -429,8 +429,10 @@ export type VideoAssetUploadResponseDto = {
 	uploadedParts?: VideoAssetUploadPartDto[];
 	/** 是否成功获取上传方式 */
 	success: boolean;
-	/** 视频使用 R2，封面继续使用 COS */
+	/** 上传协议标识，视频分片为 r2，COS 图片为 cos。 */
 	provider?: "r2" | "cos";
+	/** 视频原片实际使用的对象存储。 */
+	storageProvider?: "r2" | "cos";
 	/** 失败原因 */
 	message?: string;
 	/** 投稿或续期时使用的素材标识 */

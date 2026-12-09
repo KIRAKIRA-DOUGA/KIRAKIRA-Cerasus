@@ -90,18 +90,9 @@
 			isUploadingUserAvatar.value = true;
 			const blobImageData = await cropper.value?.getCropBlobData();
 			if (blobImageData) {
-				const userAvatarUploadSignedUrlResult = await api.user.getUserAvatarUploadSignedUrl();
-				const userAvatarUploadSignedUrl = userAvatarUploadSignedUrlResult.userAvatarUploadSignedUrl;
-				const userAvatarUploadFilename = userAvatarUploadSignedUrlResult.userAvatarFilename;
-				if (userAvatarUploadSignedUrlResult.success && userAvatarUploadSignedUrl && userAvatarUploadFilename) {
-					const uploadResult = await api.user.uploadUserAvatar(userAvatarUploadFilename, blobImageData, userAvatarUploadSignedUrl);
-					if (uploadResult) {
-						avatarBlob.value = userAvatarUploadFilename;
-						isAvatarCropperOpened.value = false;
-						clearBlobUrl(); // 释放内存
-					}
-					isUploadingUserAvatar.value = false;
-				}
+				avatarBlob.value = await api.user.uploadUserAvatar(blobImageData);
+				isAvatarCropperOpened.value = false;
+				clearBlobUrl();
 			} else {
 				useToast(t("toast.unable_to_get_cropped_picture"), "error");
 				console.error("ERROR", "无法获取裁切后的图片");
@@ -109,6 +100,7 @@
 		} catch (error) {
 			useToast(t("toast.avatar_upload_failed"), "error");
 			console.error("ERROR", "在上传用户头像时出错", error);
+		} finally {
 			isUploadingUserAvatar.value = false;
 		}
 	}

@@ -141,7 +141,7 @@
 	const isCoverCropperOpen = ref<boolean>(false); // 封面图裁剪器是否开启状态
 	const isUploadingCover = ref<boolean>(false); // 是否正在上传封面图
 	const isNetworkImage = computed(() => thumbnailUrl.value !== BASE_THUMBNAIL_URL); // 封面图是静态资源图片还是网图，即用户是否已经完成封面图上传
-	const provider = computed(() => isNetworkImage.value ? environment.cloudflareImageProvider : undefined); // 根据 isNetworkImage 的值判断是否使用 cloudflare 作为 Nuxt Image 提供商
+	const provider = computed(() => isNetworkImage.value ? "cos" : undefined); // 根据 isNetworkImage 的值判断是否使用 COS 图片地址
 	// 视频分类
 	const VIDEO_CATEGORY = new Map([
 		["anime", t("category.anime")],

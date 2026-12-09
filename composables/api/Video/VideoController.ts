@@ -1,6 +1,6 @@
 import * as tus from "tus-js-client";
-import { GET, POST, uploadFile2CloudflareImages } from "../Common";
-import type { CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoResponseDto, DiscardSelfVideoRevisionRequestDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosRequestDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, SelfVideoMutationRequestDto, SelfVideoPreviewRequestDto, SelfVideoPreviewResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
+import { POST } from "../Common";
+import type { CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoResponseDto, DiscardSelfVideoRevisionRequestDto, EditVideoRequestDto, EditVideoResponseDto, GetSelfVideosRequestDto, GetSelfVideosResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, SelfVideoMutationRequestDto, SelfVideoPreviewRequestDto, SelfVideoPreviewResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto, UploaderGetVideoByKvidRequestDto, UploaderGetVideoByKvidResponseDto } from "./VideoControllerDto";
 
 const BACK_END_URI = environment.backendUri;
 const VIDEO_API_URI = `${BACK_END_URI}video`;
@@ -322,32 +322,6 @@ export class TusFileUploader {
 				this.isUploadingVideo.value = true;
 			} else
 				console.error(`Upload resume failed, Uploading can only work when in 'pausing' step, but you are in '${this.step}' step.`);
-	}
-}
-
-/**
- * 获取用于上传视频封面图的预签名 URL, 上传限时 60 秒
- * @returns 用于上传视频封面图的预签名 URL 请求响应
- */
-export async function getVideoCoverUploadSignedUrl(): Promise<GetVideoCoverUploadSignedUrlResponseDto> {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	return (await GET(`${VIDEO_API_URI}/cover/preUpload`, { credentials: "include" })) as GetVideoCoverUploadSignedUrlResponseDto;
-}
-
-/**
- * 通过预签名 URL 上传视频封面图
- * @param fileName - 头像文件名
- * @param videoCoverBlobData - 用 Blob 编码的用户头像文件
- * @param signedUrl - 预签名 URL
- * @returns boolean 上传结果
- */
-export async function uploadVideoCover(fileName: string, videoCoverBlobData: Blob, signedUrl: string): Promise<boolean> {
-	try {
-		await uploadFile2CloudflareImages(fileName, signedUrl, videoCoverBlobData, 60000);
-		return true;
-	} catch (error) {
-		console.error("视频封面上传失败，错误信息：", error, { videoCoverBlobData, signedUrl });
-		return false;
 	}
 }
 
