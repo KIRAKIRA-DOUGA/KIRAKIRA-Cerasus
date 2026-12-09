@@ -70,16 +70,32 @@ export class Dav1dDecoder {
 	}
 
 	/**
-	 * 创建 dav1d 解码器。
+	 * 创建 dav1d 解码器，跨源隔离可用时优先尝试多线程版本，初始化失败则回退到单线程版本。
 	 * @returns 解码器实例。
 	 * @throws {Error} dav1d 上下文创建失败。
 	 */
 	static async create() {
-		const mt = globalThis.crossOriginIsolated;
+		const canUseMt = globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined" && typeof Worker === "function";
+		if (canUseMt)
+			try {
+				return await Dav1dDecoder.open(true);
+			} catch (error) {
+				console.warn("Failed to initialize multi-threaded dav1d, falling back to single-threaded:", error);
+			}
+		return Dav1dDecoder.open(false);
+	}
+
+	/**
+	 * 加载指定线程模式的 dav1d WebAssembly 模块并打开解码上下文。
+	 * @param mt - 是否使用多线程版本？
+	 * @returns 解码器实例。
+	 * @throws {Error} 模块加载或 dav1d 上下文创建失败。
+	 */
+	private static async open(mt: boolean) {
 		const threads = mt ? Math.min(navigator.hardwareConcurrency || 1, 8) : 1;
 		const decoder = new Dav1dDecoder(threads, mt);
 		const fileName = mt ? "dav1d-mt" : "dav1d";
-		const path = `${globalThis.location.origin}/dav1d/${DAV1D_VERSION}/${fileName}.mjs`;
+		const path = `${globalThis.location.origin}/dav1d/${DAV1D_VERSION}/${fileName}.js`;
 		const { default: createModule } = await import(/* @vite-ignore */ path) as { default: () => Promise<Dav1dWasmModule> };
 		decoder.module = await createModule();
 		decoder.structSize = decoder.module._kk_picture_struct_size();

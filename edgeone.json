@@ -6,5 +6,29 @@
 			"destination": "$host",
 			"statusCode": 301
 		}
+	],
+	"headers": [
+		{
+			"source": "/_nuxt/*",
+			"headers": [
+				{
+					"key": "Cross-Origin-Embedder-Policy",
+					"value": "require-corp"
+				}
+			]
+		},
+		{
+			"source": "/dav1d/*",
+			"headers": [
+				{
+					"key": "Cross-Origin-Embedder-Policy",
+					"value": "require-corp"
+				},
+				{
+					"key": "Cache-Control",
+					"value": "public, max-age=31536000, immutable"
+				}
+			]
+		}
 	]
 }

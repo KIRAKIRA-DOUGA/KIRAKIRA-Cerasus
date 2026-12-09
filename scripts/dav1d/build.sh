@@ -141,7 +141,7 @@ link_flavour() {
 		-I"$SRC_DIR/include"
 		"$WRAPPER"
 		"$library"
-		-o "$BUILD_ROOT/out/$output_name.mjs"
+		-o "$BUILD_ROOT/out/$output_name.js"
 	)
 	if [[ "$pthreads" == "1" ]]; then
 		args=(
@@ -164,8 +164,8 @@ link_flavour single dav1d "$single_library" 0
 link_flavour mt dav1d-mt "$mt_library" 1
 
 mkdir -p "$OUT_DIR"
-cp "$BUILD_ROOT/out/dav1d.mjs" "$BUILD_ROOT/out/dav1d.wasm" "$OUT_DIR/"
-cp "$BUILD_ROOT/out/dav1d-mt.mjs" "$BUILD_ROOT/out/dav1d-mt.wasm" "$OUT_DIR/"
+cp "$BUILD_ROOT/out/dav1d.js" "$BUILD_ROOT/out/dav1d.wasm" "$OUT_DIR/"
+cp "$BUILD_ROOT/out/dav1d-mt.js" "$BUILD_ROOT/out/dav1d-mt.wasm" "$OUT_DIR/"
 for worker_file in "$BUILD_ROOT/out/"dav1d-mt*.worker*; do
 	if [[ -e "$worker_file" ]]; then
 		cp "$worker_file" "$OUT_DIR/"
