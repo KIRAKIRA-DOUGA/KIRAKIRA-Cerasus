@@ -3,12 +3,12 @@
 </docs>
 
 <script setup lang="ts">
-	import type shaka from "shaka-player";
+	import type { PlaybackTrack } from "helpers/player";
 
 	type QualityMenuItem = {
 		shortEdge: number | undefined;
 		transcoding: false;
-		track: shaka.extern.Track;
+		track: PlaybackTrack;
 	} | {
 		shortEdge: number;
 		transcoding: true;
@@ -26,7 +26,7 @@
 		/** 切换全屏函数。 */
 		toggleFullscreen?: (isFullbrowser?: boolean) => void;
 		/** 视频轨道列表。 */
-		tracks?: shaka.extern.Track[];
+		tracks?: PlaybackTrack[];
 		/** 正在转码中的画质高度列表。 */
 		transcodingHeights?: number[];
 		/** 是否正在开屏加载。 */
@@ -59,7 +59,7 @@
 	const showDanmaku = defineModel<boolean>("showDanmaku", { default: false });
 	const waiting = defineModel<boolean>("waiting", { default: false });
 	const ended = defineModel<boolean>("ended", { default: false });
-	const selectedTrack = defineModel<shaka.extern.Track>("selectedTrack");
+	const selectedTrack = defineModel<PlaybackTrack>("selectedTrack");
 	const autoQuality = defineModel<boolean>("autoQuality", { default: true });
 	const volumeBackup = ref(volume);
 	const volumeSet = computed({
@@ -86,7 +86,7 @@
 	const volumeMenu = ref<MenuModel>();
 	const rateMenu = ref<MenuModel>();
 	const qualityMenu = ref<MenuModel>();
-	const trackShortEdge = ({ width, height }: shaka.extern.Track) => width && height ? Math.min(width, height) : height ?? undefined;
+	const trackShortEdge = ({ width, height }: PlaybackTrack) => width && height ? Math.min(width, height) : height ?? undefined;
 	const selectedShortEdge = computed(() => selectedTrack.value && trackShortEdge(selectedTrack.value));
 	const qualityItems = computed<QualityMenuItem[]>(() => {
 		const trackItems = props.tracks.map(track => ({ shortEdge: trackShortEdge(track), transcoding: false as const, track }));
@@ -117,8 +117,8 @@
 	 */
 	function selectQuality(item: QualityMenuItem) {
 		if (item.transcoding) return;
-		selectedTrack.value = item.track;
 		autoQuality.value = false;
+		selectedTrack.value = item.track;
 	}
 
 	/**

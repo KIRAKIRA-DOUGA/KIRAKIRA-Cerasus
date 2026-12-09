@@ -5,6 +5,7 @@
 	const { host } = useRequestURL();
 	const route = useRoute();
 	const { locale } = useI18n();
+	const { crossOriginIsolation } = useRuntimeConfig().public;
 	const inContextLocalization = computed(() => isInContextLocalization(locale.value));
 
 	const langTag = computed(() => ({
@@ -121,11 +122,13 @@
 			setTimeout(() => location.reload(), 250);
 		} else if (globalThis.jipt)
 			globalThis.jipt[enableJipt ? "start" : "stop"]();
+		if (!enableJipt && crossOriginIsolation !== "off")
+			setTimeout(() => location.reload(), 250);
 	});
 
 	// Polyfill View Transition API
 	if (environment.client && !document.startViewTransition)
-		import("view-transitions-polyfill" as string);
+		import("view-transitions-polyfill");
 
 	const backgroundImages = useBackgroundImages();
 	watch(() => backgroundImages.currentDominantColor, color => {
