@@ -423,8 +423,8 @@ export type GetSelfVideosResponseDto = {
  * 申请视频或封面素材上传凭证的请求响应
  */
 export type VideoAssetUploadResponseDto = {
-	/** 上传会话失效或超过未完成会话上限时的错误码。 */
-	code?: "upload_session_expired" | "upload_limit_exceeded";
+	/** 上传会话失效、超过未完成会话上限或视频存储连接超时时的错误码。 */
+	code?: "upload_session_expired" | "upload_limit_exceeded" | "upload_storage_timeout";
 	/** 续传时 R2 已收到的分片。 */
 	uploadedParts?: VideoAssetUploadPartDto[];
 	/** 是否成功获取上传方式 */

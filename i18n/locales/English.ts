@@ -684,6 +684,7 @@ export default {
 		upload_verification_failed: "Upload verification failed. Please retry uploading.",
 		upload_limit_exceeded: "Too many unfinished uploads in the past 24 hours.",
 		upload_network_error: "Network error during upload. Please retry uploading.",
+		upload_storage_timeout: "Video storage is temporarily unreachable. Please try again.",
 		upload_not_queued: "Upload succeeded, but the video was not queued for transcoding. Please retry.",
 		edit_failed: "Edit failed!",
 		upload_not_completed: "Upload not completed!",

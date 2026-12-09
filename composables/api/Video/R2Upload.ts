@@ -32,6 +32,7 @@ export type VideoUploadErrorCode =
 	| "request_failed"
 	| "upload_session_expired"
 	| "upload_limit_exceeded"
+	| "upload_storage_timeout"
 	| "url_expired"
 	| "http_error"
 	| "missing_etag"

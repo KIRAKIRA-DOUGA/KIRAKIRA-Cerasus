@@ -313,6 +313,7 @@
 				case "network_error": return t("toast.upload_network_error");
 				case "auth_expired": return t("toast.upload_must_logged_in");
 				case "upload_limit_exceeded": return t("toast.upload_limit_exceeded");
+				case "upload_storage_timeout": return t("toast.upload_storage_timeout");
 				case "not_queued": return t("toast.upload_not_queued");
 				default: return t("toast.upload_failed");
 			}
@@ -409,6 +410,7 @@
 			part.uploader = undefined;
 			const resumableError = error instanceof VideoUploadError && (
 				error.code === "network_error" || error.code === "url_expired" || error.code === "upload_confirmation_retryable" ||
+				error.code === "upload_storage_timeout" ||
 				error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500
 			);
 			part.canResume = Boolean(part.assetId && resumableError);
