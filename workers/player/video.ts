@@ -34,6 +34,7 @@ let videoWaiting = false;
 let queueEmptySince = 0;
 let queueSpaceResolve: (() => void) | undefined;
 let seekTargetUs: number | undefined;
+let seekFallback: Dav1dPictureInfo | undefined;
 const stats: FrameStats = { decodeMs: [], uploadMs: [] };
 let statsStarted = wallClock();
 let presentedSinceStats = 0;
@@ -96,20 +97,32 @@ function notifyQueueSpace() {
 }
 
 /**
- * 从解码器中取出全部当前可取图片。
+ * 从解码器取出图片，片尾定位时保留目标之前的最后一帧。
+ * @param lastSegment - 是否为当前画质的最后一段？
+ * @returns 加入显示队列的帧数。
  */
-function drainDecoder() {
-	if (!decoder) return;
+function drainDecoder(lastSegment: boolean) {
+	if (!decoder) return 0;
+	let produced = 0;
 	for (;;) {
 		const picture = decoder.getPicture();
 		if (!picture) break;
 		decodedFrames++;
 		if (seekTargetUs !== undefined && picture.ptsUs < seekTargetUs - 8333) {
-			decoder.releasePicture(picture);
+			if (lastSegment && (!seekFallback || picture.ptsUs >= seekFallback.ptsUs)) {
+				if (seekFallback) decoder.releasePicture(seekFallback);
+				seekFallback = picture;
+			} else decoder.releasePicture(picture);
 			continue;
 		}
+		if (seekFallback) {
+			decoder.releasePicture(seekFallback);
+			seekFallback = undefined;
+		}
 		frameQueue.push(picture);
+		produced++;
 	}
+	return produced;
 }
 
 /**
@@ -120,6 +133,7 @@ async function decodeSegment(message: Extract<VideoWorkerRequest, { type: "segme
 	if (!decoder || !renderer || message.generation !== activeGeneration) return;
 	try {
 		const demuxed = await demuxSegment(message.init, message.segment, "video");
+		if (message.generation !== activeGeneration || destroyed) return;
 		post({ type: "segmentDecoded", generation: message.generation, firstTimestamp: demuxed.firstTimestamp, lastTimestamp: demuxed.lastTimestamp });
 		if (activeRepresentationId !== message.representationId) {
 			decoder.reopen();
@@ -131,22 +145,16 @@ async function decodeSegment(message: Extract<VideoWorkerRequest, { type: "segme
 			const started = performance.now();
 			const sendResult = decoder.send(packet.data, packet.timestamp * 1_000_000);
 			if (!isDav1dEagain(sendResult) && sendResult < 0) throw new Error(`kk_dav1d_send failed: ${sendResult}`);
-			let produced = 0;
-			for (;;) {
-				const picture = decoder.getPicture();
-				if (!picture) break;
-				decodedFrames++;
-				if (seekTargetUs !== undefined && picture.ptsUs < seekTargetUs - 8333) {
-					decoder.releasePicture(picture);
-					continue;
-				}
-				frameQueue.push(picture);
-				produced++;
-			}
+			const produced = drainDecoder(message.lastSegment);
 			if (produced > 0)
 				pushSample(stats.decodeMs, (performance.now() - started) / produced);
 		}
-		drainDecoder();
+		drainDecoder(message.lastSegment);
+		if (message.lastSegment && seekFallback) {
+			if (seekTargetUs !== undefined && frameQueue.length === 0) frameQueue.push(seekFallback);
+			else decoder.releasePicture(seekFallback);
+			seekFallback = undefined;
+		}
 	} catch (error) {
 		if (message.generation === activeGeneration) reportError(error);
 	}
@@ -158,6 +166,8 @@ async function decodeSegment(message: Extract<VideoWorkerRequest, { type: "segme
 function clearFrameQueue() {
 	if (!decoder) return;
 	for (const picture of frameQueue) decoder.releasePicture(picture);
+	if (seekFallback) decoder.releasePicture(seekFallback);
+	seekFallback = undefined;
 	frameQueue = [];
 	firstPresentationPending = true;
 	lastPresentedPts = NaN;
@@ -177,7 +187,7 @@ function present(picture: Dav1dPictureInfo) {
 	decoder.releasePicture(picture);
 	presentedSinceStats++;
 	lastPresentedPts = picture.ptsUs / 1_000_000;
-	if (seekTargetUs !== undefined && picture.ptsUs >= seekTargetUs - 8333) seekTargetUs = undefined;
+	seekTargetUs = undefined;
 	firstPresentationPending = false;
 	post({ type: "presented", pts: lastPresentedPts, generation: activeGeneration });
 }

@@ -25,7 +25,7 @@ export interface VideoWorkerStats {
 /** 主线程发送到视频 Worker 的消息。 */
 export type VideoWorkerRequest =
 	| { type: "init"; canvas: OffscreenCanvas }
-	| { type: "segment"; generation: number; representationId: string; init: ArrayBuffer; segment: ArrayBuffer }
+	| { type: "segment"; generation: number; representationId: string; lastSegment: boolean; init: ArrayBuffer; segment: ArrayBuffer }
 	| { type: "clock"; mediaTime: number; wallTime: number; rate: number; playing: boolean }
 	| { type: "reset"; generation: number; time: number; representationId?: string; reinit?: boolean }
 	| { type: "capture"; id: number }

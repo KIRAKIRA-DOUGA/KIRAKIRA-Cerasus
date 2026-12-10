@@ -16,10 +16,21 @@
 		tags?: DisplayVideoTag[];
 		/** 封面地址 */
 		cover?: string;
+		/** 后端返回的赞数。 */
+		videoUpvoteCount?: number;
+		/** 后端返回的踩数。 */
+		videoDownvoteCount?: number;
+		/** 当前用户是否已点赞？ */
+		userHasUpvoted?: boolean;
+		/** 当前用户是否已点踩？ */
+		userHasDownvoted?: boolean;
+		/** 是否正在提交投票？ */
+		voting?: boolean;
 	}>(), {
 		tags: () => [], // （？）奇怪的写法
 		cover: undefined,
 	});
+	const emit = defineEmits<{ vote: [action: "like" | "dislike"] }>();
 
 	const { t } = useI18n();
 
@@ -30,42 +41,24 @@
 
 	const count = reactive({
 		play: 0,
-		like: 0,
-		dislike: 0,
 		save: 0,
 	});
 
 	const interactionState = reactive({
-		like: false,
-		dislike: false,
 		save: false,
 		watchLater: false,
 	});
 
 	/**
-	 * 喜欢。
+	 * 请求提交或撤销投票。
+	 * @param action - 投票操作。
 	 */
-	function like() {
-		if (interactionState.like) {
-			count.like--;
-			interactionState.like = false;
-		} else {
-			count.like++;
-			interactionState.like = true;
+	function vote(action: "like" | "dislike") {
+		if (!selfUserInfoStore.isLoggedIn) {
+			useEvent("app:requestLogin");
+			return;
 		}
-	}
-
-	/**
-	 * 不喜欢。
-	 */
-	function dislike() {
-		if (interactionState.dislike) {
-			count.dislike--;
-			interactionState.dislike = false;
-		} else {
-			count.dislike++;
-			interactionState.dislike = true;
-		}
+		if (!props.voting) emit("vote", action);
 	}
 
 	/**
@@ -148,12 +141,12 @@
 		<div class="actions">
 			<div class="main">
 				<div>
-					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="like" :active="interactionState.like" />
-					<NumberFlow :value="count.like" />
+					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" :disabled="voting" @click="vote('like')" :active="userHasUpvoted" />
+					<NumberFlow :value="videoUpvoteCount ?? 0" />
 				</div>
 				<div>
-					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="dislike" :active="interactionState.dislike" />
-					<NumberFlow :value="count.dislike" />
+					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" :disabled="voting" @click="vote('dislike')" :active="userHasDownvoted" />
+					<NumberFlow :value="videoDownvoteCount ?? 0" />
 				</div>
 				<div>
 					<SoftButton v-tooltip:bottom="$t('collection.verb')" icon="star" @click="saveToCollection" :active="interactionState.save" />

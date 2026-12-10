@@ -36,7 +36,7 @@ export default defineNuxtModule({
 				} catch { }
 			const components = Array.from(components_string.matchAll(/export const (?<name>\w+): typeof import\("(?<path>.*)"\)\['(?<member>\w+)'\]/g), item => item.groups as { name: string; path: string; member: string }).filter(item => !item.name.startsWith("Lazy"));
 			const D_TS_NAME = "components-globalized.d.ts";
-			const classes = await readdir(resolve("../classes"));
+			const classes = (await readdir(resolve("../classes"))).filter(file => /^[A-Z]\w*\.ts$/.test(file));
 			registered.components = components.map(component => basename(component.path));
 			registered.classes = classes.slice();
 			await writeFile(resolve("../types/", D_TS_NAME), (() => {

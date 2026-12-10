@@ -1,29 +1,21 @@
 <script setup lang="ts">
 	import { RecycleScroller } from "vue-virtual-scroller";
 
-	const insertDanmaku = defineModel<DanmakuListItem[]>();
+	const props = defineProps<{ danmaku?: DanmakuListItem[] }>();
 	const danmakuItemMenu = ref<MenuModel>();
 	const currentDanmaku = ref<UnwrapRef<DanmakuListItem>>();
 	const { copy } = useClipboard();
 	const { t } = useI18n();
 	const headers = { videoTime: t("danmaku.list.thead.time"), content: t("danmaku.list.thead.content"), sendTime: t("send_date") };
 	const colWidths = reactive([70, 130, 180]);
-	const danmakuList = ref<Array<{ item: DanmakuListItem; key: PropertyKey }>>([]);
 	const sortBy = reactive<[column: "videoTime" | "sendTime", order: SortOrder]>(["sendTime", "ascending"]);
-	const { onGripDown } = useTableColumnResize(colWidths);
-
-	/**
-	 * 更新弹幕列表。
-	 */
-	function updateDanmakuList() {
-		if (!insertDanmaku.value) return;
-		danmakuList.value = danmakuList.value.concat(insertDanmaku.value.map(e => {
-			const key = e.content + e.sendTime.valueOf();
-			return { item: e, key };
+	const danmakuList = computed(() => (props.danmaku ?? [])
+		.map((item, key) => ({ item, key }))
+		.toSorted((a, b) => {
+			const compare = a.item[sortBy[0]].valueOf() - b.item[sortBy[0]].valueOf();
+			return sortBy[1] === "descending" ? -compare : compare;
 		}));
-	}
-
-	watch(insertDanmaku, updateDanmakuList, { immediate: true });
+	const { onGripDown } = useTableColumnResize(colWidths);
 
 	/**
 	 * 单击表头排序。
@@ -34,11 +26,6 @@
 		if (!column) return;
 		if (sortBy[0] === column) sortBy[1] = sortBy[1] === "ascending" ? "descending" : "ascending";
 		else [sortBy[0], sortBy[1]] = [column, "ascending"];
-		danmakuList.value = danmakuList.value.toSorted((a, b) => {
-			let compare = a.item[sortBy[0]].valueOf() - b.item[sortBy[0]].valueOf();
-			if (sortBy[1] === "descending") compare = -compare;
-			return compare;
-		});
 	}
 
 	/**
@@ -104,8 +91,6 @@
 			<Menu v-model="danmakuItemMenu" noFade>
 				<MenuItem icon="copy" @click="copyDanmaku">{{ $t("copy") }}</MenuItem>
 				<MenuItem icon="flag">{{ $t("report") }}</MenuItem>
-				<hr />
-				<MenuItem icon="person">TODO: USER NAME HERE</MenuItem>
 			</Menu>
 		</ClientOnly>
 	</Comp>

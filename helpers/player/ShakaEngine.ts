@@ -1,5 +1,6 @@
 import type shaka from "shaka-player";
 import { PlaybackEngineBase } from "./PlaybackEngineBase";
+import { PlaybackError, getPlaybackErrorReason } from "./errors";
 import type { PlaybackBufferedInfo, PlaybackEngine, PlaybackEngineOptions, PlaybackMedia, PlaybackStats, PlaybackTrack } from "./types";
 
 type ShakaModule = typeof import("shaka-player").default;
@@ -35,8 +36,14 @@ export class ShakaEngine extends PlaybackEngineBase implements PlaybackEngine {
 	 */
 	static async create(video: HTMLVideoElement, options: PlaybackEngineOptions) {
 		const shaka = (await import("shaka-player")).default; // 由于 Shaka Player 无法在服务端下渲染，因此必须动态导入。
+		shaka.polyfill.installAll();
 		const player = new shaka.Player();
-		player.attach(video);
+		try {
+			await player.attach(video);
+		} catch (error) {
+			await player.destroy();
+			throw error;
+		}
 		const eventManager = new shaka.util.EventManager();
 		const engine = new ShakaEngine(shaka, player, eventManager, video);
 
@@ -81,7 +88,7 @@ export class ShakaEngine extends PlaybackEngineBase implements PlaybackEngine {
 		 * 监听错误事件。
 		 */
 		eventManager.listen(player, "error", event => {
-			engine.emit("error", (event as unknown as { detail: unknown }).detail);
+			engine.emit("error", engine.mapError((event as unknown as { detail: unknown }).detail));
 		});
 
 		return engine;
@@ -106,8 +113,22 @@ export class ShakaEngine extends PlaybackEngineBase implements PlaybackEngine {
 		};
 	}
 
-	load(src: string, startTime?: number) {
-		return this.player.load(src, startTime);
+	private mapError(error: unknown) {
+		const { Category, Code, Severity } = this.shaka.util.Error;
+		const detail = error as { category?: number; code?: number; data?: unknown[]; severity?: number } | null;
+		const recoverable = detail?.severity === Severity.RECOVERABLE;
+		if (detail?.code === Code.BAD_HTTP_STATUS)
+			return new PlaybackError(getPlaybackErrorReason({ status: detail.data?.[1] }), error, recoverable);
+		if (detail?.code === Code.CONTENT_UNSUPPORTED_BY_BROWSER || detail?.code === Code.VIDEO_ERROR && detail.data?.[0] === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED)
+			return new PlaybackError("unsupported", error, recoverable);
+		if (detail?.category === Category.NETWORK || detail?.code === Code.VIDEO_ERROR && detail.data?.[0] === MediaError.MEDIA_ERR_NETWORK)
+			return new PlaybackError("network", error, recoverable);
+		if (detail?.category === Category.MANIFEST) return new PlaybackError("manifest", error, recoverable);
+		return new PlaybackError(getPlaybackErrorReason(error), error, recoverable);
+	}
+
+	async load(src: string, startTime?: number) {
+		await this.player.load(src, startTime).catch(error => { throw this.mapError(error); });
 	}
 
 	getTracks() {
@@ -164,8 +185,9 @@ export class ShakaEngine extends PlaybackEngineBase implements PlaybackEngine {
 	 * @returns 资源是否拒绝了请求？
 	 */
 	isForbiddenError(error: unknown) {
-		const detail = error as { code?: number; data?: unknown[] } | null;
-		return detail?.code === this.shaka.util.Error.Code.BAD_HTTP_STATUS && detail?.data?.[1] === 403;
+		const detail = error instanceof PlaybackError ? error.cause : error;
+		const shakaError = detail as { code?: number; data?: unknown[] } | null;
+		return shakaError?.code === this.shaka.util.Error.Code.BAD_HTTP_STATUS && shakaError.data?.[1] === 403;
 	}
 
 	async destroy() {

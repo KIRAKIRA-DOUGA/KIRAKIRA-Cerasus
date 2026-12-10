@@ -230,6 +230,7 @@
 					v-if="image"
 					provider="cos"
 					:src="image"
+					crossorigin="anonymous"
 					alt="cover"
 					class="cover"
 					:draggable="false"

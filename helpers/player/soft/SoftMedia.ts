@@ -8,7 +8,7 @@ export interface SoftMediaController {
 	seek(time: number): void;
 	play(): Promise<void>;
 	pause(): void;
-	setPlaybackRate(rate: number): void;
+	setPlaybackRate(rate: number, previousRate: number): void;
 	setVolume(volume: number): void;
 	setMuted(muted: boolean): void;
 }
@@ -25,7 +25,7 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 	private volumeValue = 1;
 	private mutedValue = false;
 	private preservesPitchValue = false;
-	private timeupdateInterval: Timeout | undefined;
+	private timeupdateInterval: ReturnType<typeof setInterval> | undefined;
 	private seeking = false;
 
 	/** 媒体总时长（秒）。 */
@@ -60,8 +60,9 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 
 	set playbackRate(value: number) {
 		if (value === this.playbackRateValue) return;
+		const previousRate = this.playbackRateValue;
 		this.playbackRateValue = value;
-		this.controller?.setPlaybackRate(value);
+		this.controller?.setPlaybackRate(value, previousRate);
 		this.dispatchEvent(new Event("ratechange"));
 	}
 
@@ -106,12 +107,12 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 	}
 
 	set currentTime(value: number) {
-		if (!Number.isFinite(value) || this.seeking) return;
+		if (!Number.isFinite(value) || !Number.isFinite(this.durationValue) || !this.controller) return;
 		this.seeking = true;
 		this.endedValue = false;
-		const target = clamp(value, 0, this.durationValue || value);
+		const target = clamp(value, 0, this.durationValue);
 		this.dispatchEvent(new Event("seeking"));
-		this.controller?.seek(target);
+		this.controller.seek(target);
 	}
 
 	/**
@@ -165,6 +166,11 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 		this.dispatchEvent(new Event("timeupdate"));
 	}
 
+	/** 取消当前定位。 */
+	cancelSeek() {
+		if (this.seeking) this.finishSeek(this.currentTime);
+	}
+
 	/**
 	 * 派发 waiting。
 	 */
@@ -206,6 +212,8 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 	 */
 	async play(): Promise<void> {
 		if (!this.controller) throw new DOMException("The media element is not ready.", "NotAllowedError");
+		if (!this.pausedValue) return;
+		if (this.endedValue || this.currentTime >= this.durationValue) this.currentTime = 0;
 		this.pausedValue = false;
 		this.endedValue = false;
 		this.dispatchEvent(new Event("play"));
@@ -216,6 +224,7 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 			this.dispatchEvent(new Event("pause"));
 			throw error instanceof DOMException ? error : new DOMException(error instanceof Error ? error.message : "Audio playback was not allowed.", "NotAllowedError");
 		}
+		if (this.pausedValue || !this.controller) return;
 		this.startTimeupdates();
 		this.dispatchEvent(new Event("playing"));
 		this.dispatchEvent(new Event("timeupdate"));
@@ -237,6 +246,7 @@ export class SoftMedia extends EventTarget implements PlaybackMedia {
 	 */
 	dispose() {
 		this.stopTimeupdates();
+		this.seeking = false;
 		this.controller = undefined;
 	}
 }

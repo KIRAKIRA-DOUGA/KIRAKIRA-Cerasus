@@ -29,6 +29,7 @@
 			v-if="avatar"
 			:provider
 			:src="avatar"
+			:crossorigin="provider === 'cos' ? 'anonymous' : undefined"
 			alt="avatar"
 			draggable="false"
 			format="avif"

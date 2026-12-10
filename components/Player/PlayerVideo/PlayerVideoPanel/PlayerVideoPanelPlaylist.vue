@@ -4,6 +4,8 @@
 </docs>
 
 <script setup lang="ts">
+	import { isDashPlaybackSource } from "helpers/player";
+
 	const props = defineProps<{
 		/** 分 P 列表。 */
 		parts: VideoPartDto[];
@@ -38,13 +40,13 @@
 
 	/**
 	 * 获取并缓存指定分 P 直链的视频时长。\
-	 * 后端不提供分 P 时长，因此拉取 DASH 清单并解析根元素的 `mediaPresentationDuration` 属性，失败时静默忽略。
+	 * 对缺少后端时长的 DASH 分 P 解析清单的 `mediaPresentationDuration` 属性。
 	 * @param link - 分 P 视频直链。
 	 */
 	async function fetchPartDuration(link: string) {
-		if (!link || link in durations.value) return;
+		if (!isDashPlaybackSource(link) || link in durations.value) return;
 		try {
-			const manifest = await $fetch(link, { responseType: "text" });
+			const manifest = await $fetch<string>(link, { responseType: "text" });
 			const duration = manifest.match(/mediaPresentationDuration="([^"]+)"/)?.[1];
 			const seconds = duration === undefined ? undefined : parseIso8601Duration(duration);
 			if (seconds !== undefined && Number.isFinite(seconds))
@@ -57,7 +59,7 @@
 	watch(() => props.parts, parts => {
 		if (!environment.client) return;
 		for (const part of parts)
-			void fetchPartDuration(part.link);
+			if (part.duration === undefined) void fetchPartDuration(part.link);
 	}, { immediate: true });
 
 	/**
@@ -79,11 +81,11 @@
 
 	/**
 	 * 获取分 P 的显示时长字符串。
-	 * @param link - 分 P 视频直链。
+	 * @param videoPart - 分 P 数据。
 	 * @returns 本地化的时长字符串，加载中或失败时显示占位符。
 	 */
-	function getDurationText(link: string) {
-		const seconds = durations.value[link];
+	function getDurationText(videoPart: VideoPartDto) {
+		const seconds = videoPart.duration === undefined ? durations.value[videoPart.link] : videoPart.duration / 1000;
 		return seconds === undefined ? Duration.placeholder : new Duration(seconds).toString();
 	}
 
@@ -264,7 +266,7 @@
 					>
 						<td class="index" :width="colWidths[0]">P{{ item.index }}</td>
 						<td class="title" :width="colWidths[1]">{{ item.videoPart.videoPartTitle }}</td>
-						<td class="duration" :width="colWidths[2]">{{ getDurationText(item.videoPart.link) }}</td>
+						<td class="duration" :width="colWidths[2]">{{ getDurationText(item.videoPart) }}</td>
 					</tr>
 					<tr class="indicator-holder" aria-hidden="true">
 						<td>

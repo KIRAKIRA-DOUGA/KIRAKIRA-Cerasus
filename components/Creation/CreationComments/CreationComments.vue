@@ -22,7 +22,6 @@
 	const currentPage = ref(1); // 当前页码
 	const loading = ref(false); // 是否正在加载评论？
 	const error = ref(false); // 是否加载失败？
-	const pinned = ref(false);
 	const search = ref("");
 	const pageCount = computed(() => Math.max(1, Math.ceil(commentsCount.value / pageSize)));
 	const sort = ref<SortModel>(["rating", "descending"]); // 排序方式
@@ -150,7 +149,6 @@
 					v-model:downvote="comment.downvoteCount"
 					v-model:isUpvoted="comment.isUpvote"
 					v-model:isDownvoted="comment.isDownvote"
-					v-model:pinned="pinned"
 					:commentId="comment._id"
 					:videoId
 					:uid="comment.uid"

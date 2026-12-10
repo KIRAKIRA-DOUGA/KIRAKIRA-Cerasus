@@ -6,6 +6,21 @@ const BACK_END_URI = environment.backendUri;
 const VIDEO_API_URI = `${BACK_END_URI}video`;
 
 /**
+ * 更新视频的投票状态。
+ * @param videoId - 视频 ID。
+ * @param vote - 投票类型。
+ * @param cancel - 是否撤销本次投票？
+ * @returns 服务端确认的操作结果及对应票数。
+ */
+export function voteVideo(videoId: number, vote: "upvote" | "downvote", cancel: boolean) {
+	return $fetch<import("./VideoControllerDto").VideoVoteResponseDto>(`${VIDEO_API_URI}/${vote}${cancel ? "/cancel" : ""}`, {
+		method: cancel ? "DELETE" : "POST",
+		body: { videoId },
+		credentials: "include",
+	});
+}
+
+/**
  * 获取主页中显示的视频
  * @returns 展示视频卡片需要的返回参数
  */

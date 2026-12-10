@@ -1072,13 +1072,15 @@
 	}
 
 	/**
-	 * 放弃被打回的元数据修订或换源修订。
-	 * @param part - 换源修订的目标分 P，省略时为元数据修订。
+	 * 放弃元数据修订或分 P 修订。
+	 * @param part - 修订的目标分 P，省略时为被打回的元数据修订。
 	 */
 	async function discardRevision(part?: UploadPart) {
 		if (!props.isEditing || isReadOnly.value || isCommitButtonLoading.value || isDiscardingRevision.value || isDeletingVideo.value) return;
 		const reviewVersion = videoDetails.value?.reviewVersion;
-		if (reviewVersion === undefined || part && !part.partId || !confirm(t("video_review.confirm_discard_revision"))) return;
+		const pending = part?.review?.pendingTitle || part?.review?.pendingAssetStatus === "pending";
+		if (reviewVersion === undefined || part && !part.partId ||
+			!confirm(t(pending ? "video_review.confirm_discard_pending_revision" : "video_review.confirm_discard_revision"))) return;
 		const key = `${reviewVersion}:${part?.partId ?? "metadata"}`;
 		const requestId = discardRequestIds.get(key) ?? crypto.randomUUID();
 		discardRequestIds.set(key, requestId);
@@ -1334,6 +1336,7 @@
 										<span v-if="part.review?.reviewStatus === 'rejected'" class="part-pending-badge force-color red">{{ $t("video_status.rejected") }}</span>
 										<span v-else-if="part.review?.reviewStatus === 'pending' || part.review?.pendingReview" class="part-pending-badge force-color yellow">{{ $t("video_status.under_review") }}</span>
 									</div>
+									<span v-if="part.review?.pendingTitle" class="reason-line">{{ $t("video_review.pending_part_title", [part.review.pendingTitle]) }}</span>
 									<div class="part-progress-row">
 										<ProgressBar class="part-progress" :value="part.state === 'requesting' || part.state === 'confirming' ? undefined : part.progress" />
 										<span
@@ -1370,10 +1373,10 @@
 											@click="openPreview(part, 'pending')"
 										>{{ $t("video_review.preview_replacement") }}</Button>
 										<Button
-											v-if="!isReadOnly && part.review?.pendingAssetStatus === 'rejected'"
+											v-if="!isReadOnly && (part.review?.pendingTitle || part.review?.pendingAssetStatus)"
 											:disabled="isDiscardingRevision || isCommitButtonLoading || isDeletingVideo"
 											@click="discardRevision(part)"
-										>{{ $t("video_review.discard_replacement") }}</Button>
+										>{{ $t(part.review?.pendingTitle ? "video_review.discard_revision" : "video_review.discard_replacement") }}</Button>
 										<Button
 											v-if="!isReadOnly && part.file"
 											@click="cancelPartSource(part)"

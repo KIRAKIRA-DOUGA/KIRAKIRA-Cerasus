@@ -21,6 +21,34 @@
 	const route = useRoute();
 	const kvid = +route.params.kvid;
 	const videoDetails = ref<VideoData>();
+	const voting = ref(false);
+
+	/**
+	 * 提交或撤销投票，仅在后端确认成功时更新状态。
+	 * @param action - 投票操作。
+	 */
+	async function updateVote(action: "like" | "dislike") {
+		const video = videoDetails.value;
+		if (!video || voting.value) return;
+		const upvote = action === "like";
+		const cancel = Boolean(upvote ? video.userHasUpvoted : video.userHasDownvoted);
+		voting.value = true;
+		try {
+			const result = await api.video.voteVideo(video.videoId, upvote ? "upvote" : "downvote", cancel);
+			if (!result.success) return;
+			if (upvote) {
+				if (result.videoUpvoteCount !== undefined) video.videoUpvoteCount = result.videoUpvoteCount;
+				video.userHasUpvoted = !cancel;
+			} else {
+				if (result.videoDownvoteCount !== undefined) video.videoDownvoteCount = result.videoDownvoteCount;
+				video.userHasDownvoted = !cancel;
+			}
+		} catch {
+			useToast(t("toast.something_went_wrong"), "error");
+		} finally {
+			voting.value = false;
+		}
+	}
 	const isBlockedByUploader = ref(false);
 	const selectedTab = ref("info");
 	const transitionName = ref("page-jump-in");
@@ -105,6 +133,10 @@
 					image: videoData.image,
 					uploaderId: videoData.uploaderId,
 					description: videoData.description,
+					videoUpvoteCount: videoData.videoUpvoteCount,
+					videoDownvoteCount: videoData.videoDownvoteCount,
+					userHasUpvoted: videoData.userHasUpvoted,
+					userHasDownvoted: videoData.userHasDownvoted,
 				};
 			else
 				handleError(t("toast.video_invalid_result"));
@@ -146,7 +178,7 @@
 
 		<DefineDanmakus>
 			<ClientOnly>
-				<PlayerVideoDanmakuList :key="`list-${danmakuPartKey}`" v-model="insertDanmaku" />
+				<PlayerVideoDanmakuList :key="`list-${danmakuPartKey}`" :danmaku="insertDanmaku" />
 				<PlayerVideoDanmakuSender
 					v-if="videoSource && (danmakuPartId || currentPart === 1)"
 					v-model="sendDanmaku"
@@ -200,6 +232,12 @@
 								:copyright="(videoDetails?.copyright! as Copyright)"
 								:tags="videoDetails?.videoTagList.map(tag => getDisplayVideoTagWithCurrentLanguage(currentLanguage, tag)) ?? []"
 								:cover="videoDetails?.image"
+								:videoUpvoteCount="videoDetails?.videoUpvoteCount"
+								:videoDownvoteCount="videoDetails?.videoDownvoteCount"
+								:userHasUpvoted="videoDetails?.userHasUpvoted"
+								:userHasDownvoted="videoDetails?.userHasDownvoted"
+								:voting
+								@vote="updateVote"
 							/>
 							<TextEditorRtfReadonly :contentJsonString="videoDetails?.description" :editable="false" />
 							<Comments v-if="!isMobileWidth" />

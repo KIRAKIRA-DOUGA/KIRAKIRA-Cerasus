@@ -80,7 +80,7 @@
 		</div>
 
 		<div class="right">
-			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/upload">{{ $t("manage_content") }}</Button>
+			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/contents-management/upload">{{ $t("manage_content") }}</Button>
 
 			<div class="toolbox-card">
 				<div class="user-counts">

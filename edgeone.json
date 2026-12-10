@@ -1,5 +1,5 @@
 {
-	"nodeVersion": "24.5.0",
+	"nodeVersion": "24.18.0",
 	"redirects": [
 		{
 			"source": "$wwwhost",

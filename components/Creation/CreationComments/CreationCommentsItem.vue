@@ -40,8 +40,6 @@
 	const isDownvoted = defineModel("isDownvoted", { default: false });
 	const menu = ref<FlyoutModel>();
 	/** 是否已置顶？ */
-	const pinned = defineModel("pinned", { default: false });
-	const unpinnedCaption = computed(() => pinned.value ? "unpin" : "pin");
 
 	const voteLock = ref(false);
 
@@ -234,10 +232,9 @@
 			:username
 			:date
 			:index
-			:pinned
 		>
 			<div class="comments">
-				<slot></slot>
+				<slot />
 			</div>
 
 			<template #footerLeft>
@@ -254,7 +251,6 @@
 				<Menu v-model="menu">
 					<MenuItem v-if="isSelfComment" icon="delete" @click="deleteSelfComment(commentRoute, videoId)">{{ $t("delete") }}</MenuItem>
 					<MenuItem v-if="isAdmin" icon="delete" @click="adminDeleteVideoComment(commentRoute, videoId)">{{ $t("delete") }}{{ $t("admin_operation_suffix") }}</MenuItem>
-					<MenuItem :icon="unpinnedCaption" @click="pinned = !pinned">{{ $t(unpinnedCaption) }}</MenuItem>
 					<hr />
 					<MenuItem icon="flag">{{ $t("report") }}</MenuItem>
 				</Menu>

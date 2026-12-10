@@ -130,14 +130,16 @@ export class SegmentLoader {
 	 * 获取并缓存移除 sidx 后的初始化数据。
 	 * @param url - 分片文件地址。
 	 * @param range - 初始化字节范围。
-	 * @param signal - 中止信号。
 	 * @returns 初始化数据。
 	 */
-	fetchInit(url: string, range: ByteRange, signal?: AbortSignal): Promise<ArrayBuffer> {
+	fetchInit(url: string, range: ByteRange): Promise<ArrayBuffer> {
 		const key = `${url}#${range.start}-${range.end}`;
 		let cached = this.initCache.get(key);
 		if (!cached) {
-			cached = this.fetchRange(url, range, signal, false).then(stripSidx);
+			cached = this.fetchRange(url, range, undefined, false).then(stripSidx).catch(error => {
+				if (this.initCache.get(key) === cached) this.initCache.delete(key);
+				throw error;
+			});
 			this.initCache.set(key, cached);
 		}
 		return cached;

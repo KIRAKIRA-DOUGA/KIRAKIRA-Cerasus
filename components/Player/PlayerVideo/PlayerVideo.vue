@@ -5,7 +5,8 @@
 
 <script setup lang="ts">
 	import type { PlaybackEngine, PlaybackMedia, PlaybackRange, PlaybackTrack } from "helpers/player";
-	import { createPlaybackEngine } from "helpers/player";
+	import { createPlaybackEngine, getPlaybackErrorReason, isDashPlaybackSource, isRecoverablePlaybackError } from "helpers/player";
+	import type { PlaybackErrorReason } from "helpers/player/errors";
 	import { continuousBufferedEnd, fromTimeRanges, rangesEqual } from "helpers/player/ranges";
 	import { numbers } from "virtual:scss-var:theme/_variables";
 	import { basicDanmakuCommentStyle } from "./PlayerVideoDanmakuSender.vue";
@@ -49,6 +50,7 @@
 	const qualitySwitching = ref(false);
 	let resumeAfterQualitySwitch = false;
 	let qualitySwitchIntervalId: Timeout | undefined;
+	let qualitySwitchId = 0;
 	const showStats = ref(false);
 	const splash = ref(true);
 	const showAboutPlayer = ref(false);
@@ -121,6 +123,7 @@
 	const tracks = ref<PlaybackTrack[]>([]);
 	const video = ref<HTMLVideoElement>();
 	const softCanvas = ref<HTMLCanvasElement>();
+	const softCanvasKey = ref(0);
 	const media = shallowRef<PlaybackMedia>();
 	const playerVideoMain = ref<HTMLDivElement>();
 	const { isFullscreen: isNativeFullscreen, exit: exitFullscreen, enter: enterFullscreen } = useFullscreen();
@@ -139,21 +142,13 @@
 	/** 当前选中的分 P 序号（从 1 开始）。 */
 	const part = defineModel<number>("part", { default: 1 });
 	const willSendDanmaku = defineModel<DanmakuComment[]>("sendDanmaku");
+	/** 当前分 P 完整的弹幕列表。 */
 	const willInsertDanmaku = defineModel<DanmakuListItem[]>("insertDanmaku");
+	let sentDanmakuItems: DanmakuListItem[] = [];
 	const initialDanmaku = ref<DanmakuComment[]>();
 	const screenOrientationBeforeFullscreen = ref<OrientationType>("portrait-primary");
 	const playerVideoControllerMouseDown = ref(false);
 	const playerConfig = useAppSettingsStore().player;
-
-	watch(playing, playing => {
-		if (!media.value) return;
-		// 手动切换画质加载期间只记录播放意图，加载完成后再执行。
-		if (qualitySwitching.value) {
-			resumeAfterQualitySwitch = playing;
-			return;
-		}
-		media.value[playing ? "play" : "pause"]();
-	});
 
 	watch(currentTime, currentTime => {
 		if (!media.value || currentTime === lastMediaTime) return;
@@ -241,6 +236,8 @@
 		let active = true;
 		onCleanup(() => { active = false; });
 		initialDanmaku.value = [];
+		sentDanmakuItems = [];
+		willInsertDanmaku.value = [];
 
 		// 缺少稳定 ID 时，旧接口只能查询首个分 P。
 		if (!partId && partNumber !== 1) return;
@@ -251,22 +248,33 @@
 
 			if (danmakuListResult.success && danmakuListResult.danmaku?.length) {
 				// 初始化视频上的弹幕列表
-				initialDanmaku.value = danmakuListResult.danmaku.map(danmaku => ({
-					text: danmaku.text,
-					mode: danmaku.mode,
-					time: danmaku.time,
-					style: {
+				initialDanmaku.value = danmakuListResult.danmaku.map(danmaku => {
+					const style = {
 						...basicDanmakuCommentStyle,
 						fontSize: `${fontSizes[danmaku.fontSize]}px`,
 						color: `#${danmaku.color}`,
-					},
-				}));
+					};
+					return {
+						text: danmaku.text,
+						mode: danmaku.mode,
+						time: danmaku.time,
+						style,
+						render: danmaku.enableRainbow ? () => {
+							const element = document.createElement("div");
+							element.textContent = danmaku.text;
+							element.classList.add("dm", "dm-rainbow");
+							Object.assign(element.style, style);
+							return element;
+						} : undefined,
+					};
+				});
 				// 初始化视频旁边的弹幕列表
-				willInsertDanmaku.value = danmakuListResult.danmaku.map(danmaku => ({
+				const history = danmakuListResult.danmaku.map(danmaku => ({
 					videoTime: new Duration(danmaku.time),
 					content: danmaku.text,
 					sendTime: new Date(danmaku.editDateTime),
 				}));
+				willInsertDanmaku.value = [...history, ...sentDanmakuItems];
 			}
 		} catch (error) {
 			if (!active) return;
@@ -276,12 +284,14 @@
 	}, { immediate: true });
 
 	watch(willSendDanmaku, danmaku => {
-		if (danmaku)
-			willInsertDanmaku.value = danmaku.map(e => ({
-				videoTime: new Duration(e.time ?? currentTime.value),
-				content: e.text!,
-				sendTime: new Date(), // TODO: Get when did the danmaku send.
-			}));
+		if (!danmaku?.length) return;
+		const newItems = danmaku.map(e => ({
+			videoTime: new Duration(e.time ?? currentTime.value),
+			content: e.text!,
+			sendTime: new Date(),
+		}));
+		sentDanmakuItems.push(...newItems);
+		willInsertDanmaku.value = [...willInsertDanmaku.value ?? [], ...newItems];
 	});
 
 	/**
@@ -308,9 +318,23 @@
 	// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
 	const SOURCE_REFRESH_WINDOW_MS = 60_000;
 	const SOURCE_REFRESH_BACKOFF_MS = [2000, 5000];
-	const playbackError = ref(false);
+	const playbackError = ref<PlaybackErrorReason>();
 	let loadedSource = props.src;
-	let refreshing: { controller: AbortController; forced: boolean } | undefined;
+	const playbackErrorMessage = computed(() => {
+		switch (playbackError.value) {
+			case "unsupported": return t(isDashPlaybackSource(loadedSource) ? "player.error.unsupportedAv1" : "player.error.unsupported");
+			case "network": return t("player.error.network");
+			case "forbidden": return t("player.error.forbidden");
+			case "reclaimed": return t("player.error.reclaimed");
+			default: return t("player.error.loadMedia");
+		}
+	});
+	let sourceGeneration = 0;
+	let engineSetup = Promise.resolve();
+	let loadingSource = false;
+	let disposed = false;
+	type SourceRefresh = { controller: AbortController; forbidden?: unknown };
+	let refreshing: SourceRefresh | undefined;
 	let refreshAttempts: number[] = [];
 
 	/**
@@ -330,10 +354,16 @@
 		}
 	};
 
-	const stopSourceRefresh = () => {
-		playbackError.value = true;
+	const failPlayback = (error: unknown) => {
+		console.error("Failed to play video:", error);
+		refreshing?.controller.abort();
+		playbackError.value = getPlaybackErrorReason(error);
 		splash.value = false;
 		waiting.value = false;
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		qualitySwitching.value = false;
+		resumeAfterQualitySwitch = false;
 		playing.value = false;
 		media.value?.pause();
 	};
@@ -343,13 +373,10 @@
 	 * @param force - 是否因分片或清单返回 403 强制刷新？
 	 */
 	const refreshExpiredSource = async (force = false) => {
-		if (refreshing) {
-			refreshing.forced ||= force;
-			return;
-		}
+		if (refreshing) return;
 		const signed = parseSignedManifestSource(loadedSource);
 		if (!signed || !force && signed.expires > Date.now() / 1000 + 30 || playbackError.value || !engine.value || !media.value) return;
-		const currentRefresh = { controller: new AbortController(), forced: force };
+		const currentRefresh: SourceRefresh = { controller: new AbortController() };
 		const { signal } = currentRefresh.controller;
 		refreshing = currentRefresh;
 		const assetId = props.assetId ?? signed.assetId;
@@ -357,93 +384,119 @@
 		const instance = engine.value;
 		const videoId = props.videoId;
 		const position = element.currentTime;
-		const resume = playing.value || !element.paused;
+		const generation = sourceGeneration;
+		let refreshError: unknown = { status: 403 };
 
 		try {
 			for (let attempt = 0; attempt < SOURCE_REFRESH_BACKOFF_MS.length && !signal.aborted; attempt++) {
 				const since = Date.now() - SOURCE_REFRESH_WINDOW_MS;
 				refreshAttempts = refreshAttempts.filter(attempt => attempt > since);
 				const backoff = SOURCE_REFRESH_BACKOFF_MS[refreshAttempts.length];
-				if (backoff === undefined) {
-					stopSourceRefresh();
-					return;
-				}
+				if (backoff === undefined) break;
 
 				await delay(backoff);
 				if (signal.aborted) return;
 				refreshAttempts.push(Date.now());
 
 				try {
+					currentRefresh.forbidden = undefined;
 					const link = await api.video.refreshVideoAssetLink(assetId, videoId, signal);
 					if (signal.aborted) return;
+					if (!link) throw new DOMException("The playback link is missing.", "NetworkError");
 					loadedSource = link;
 					await instance.load(link, position);
+					if (playing.value && !signal.aborted && !currentRefresh.forbidden) await playMedia(instance, generation);
+					if (currentRefresh.forbidden) throw currentRefresh.forbidden;
 				} catch (error) {
 					if (signal.aborted) return;
-					console.error("Playback link refresh failed:", error);
-					const response = error as { statusCode?: number } | null;
-					if (response?.statusCode === 403) {
-						stopSourceRefresh();
-						return;
-					}
-					if (!currentRefresh.forced && !instance.isForbiddenError(error)) return;
+					refreshError = error;
+					const reason = getPlaybackErrorReason(error);
+					if (reason !== "network" && !instance.isForbiddenError(error)) break;
 					continue;
 				}
 
-				if (resume && !signal.aborted)
-					await element.play().catch(error => console.error("Failed to resume playback:", error));
 				return;
 			}
 
-			if (!signal.aborted) stopSourceRefresh();
+			if (!signal.aborted) failPlayback(refreshError);
 		} finally {
 			if (refreshing === currentRefresh) refreshing = undefined;
 		}
 	};
 
-	// 切换分 P 时不重新挂载播放器，直接原地加载新的视频源。
-	watch(() => props.src, async src => {
-		if (!src || src === loadedSource) return;
+	async function handlePlaybackError(error: unknown, instance: PlaybackEngine) {
+		if (!instance.isForbiddenError(error) || !parseSignedManifestSource(loadedSource)) {
+			failPlayback(error);
+			return;
+		}
+		if (refreshing) refreshing.forbidden = error;
+		else await refreshExpiredSource(true);
+	}
+
+	async function playMedia(instance: PlaybackEngine, generation: number, autoplay = false) {
+		try {
+			await instance.media.play();
+		} catch (error) {
+			if (disposed || generation !== sourceGeneration || instance !== engine.value) return;
+			if (error instanceof DOMException && (error.name === "AbortError" || autoplay && error.name === "NotAllowedError")) return;
+			await handlePlaybackError(error, instance);
+		}
+	}
+
+	async function disposeEngine() {
+		detachMediaListeners();
+		for (const unsubscribe of unsubscribeEngineEvents.splice(0)) unsubscribe();
+		const instance = engine.value;
+		engine.value = undefined;
+		media.value = undefined;
+		await instance?.destroy();
+	}
+
+	// 分 P 可能使用不同的媒体格式，需按新源选择内核。
+	async function loadSource(src: string, resume: boolean, startTime = 0, autoplay = false) {
+		const generation = ++sourceGeneration;
+		const isCurrent = () => !disposed && generation === sourceGeneration;
 		refreshing?.controller.abort();
 		refreshing = undefined;
 		refreshAttempts = [];
-		playbackError.value = false;
+		playbackError.value = undefined;
 		loadedSource = src;
-		const instance = engine.value, element = media.value;
-		if (!instance || !element) return;
+		loadingSource = true;
+		splash.value = true;
 		waiting.value = true;
-		const resume = playing.value || !element.paused;
-		currentTime.value = 0;
-		try {
-			await instance.load(src);
-			if (resume) await element.play();
-		} catch (error) {
-			if (instance.isForbiddenError(error) && src === loadedSource)
-				await refreshExpiredSource(true);
-			else
-				console.error("ERROR", "Failed to load the video:", error);
-		}
-	});
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		qualitySwitching.value = false;
+		resumeAfterQualitySwitch = false;
+		lastMediaTime = startTime;
+		currentTime.value = startTime;
+		duration.value = NaN;
+		buffered.value = [];
+		ended.value = false;
+		tracks.value = [];
+		activeTrack.value = undefined;
+		playing.value = resume && !autoplay;
 
-	onMounted(async () => {
-		if (!video.value) return;
-		media.value = video.value;
-		onCanPlay();
-
-		if (environment.client) {
-			if (!softCanvas.value) return;
-			let instance: PlaybackEngine;
-			try {
-				instance = await createPlaybackEngine({ video: video.value, canvas: softCanvas.value }, { autoQuality: autoQuality.value });
-			} catch (error) {
-				console.error("ERROR", "Failed to create the playback engine:", error);
-				playbackError.value = true;
-				splash.value = false;
-				waiting.value = false;
+		// 串行替换 DOM 上的内核，防止较早的分 P 请求占用新内核的视频元素。
+		const setup = engineSetup.then(async () => {
+			if (!isCurrent()) return;
+			await disposeEngine();
+			if (!isCurrent()) return;
+			softCanvasKey.value++;
+			await nextTick();
+			if (!isCurrent() || !video.value || !softCanvas.value) return;
+			if (!src) throw new Error("The playback source is missing.");
+			const instance = await createPlaybackEngine({ video: video.value, canvas: softCanvas.value }, { autoQuality: autoQuality.value }, src);
+			if (!isCurrent()) {
+				await instance.destroy();
 				return;
 			}
 			engine.value = instance;
 			media.value = instance.media;
+			instance.media.playbackRate = playbackRate.value;
+			instance.media.volume = volume.value ** 2;
+			instance.media.muted = muted.value;
+			instance.media.preservesPitch = preservesPitch.value;
 			attachMediaListeners(instance.media);
 
 			unsubscribeEngineEvents.push(
@@ -455,45 +508,76 @@
 					activeTrack.value = track;
 				}),
 				instance.on("error", error => {
-					if (instance.isForbiddenError(error))
-						void refreshExpiredSource(true);
-					else
-						console.error("Error Code:", (error as { code?: number })?.code, "Object:", error);
+					if (!isCurrent() || playbackError.value || loadingSource) return;
+					if (instance.isForbiddenError(error) || !isRecoverablePlaybackError(error)) void handlePlaybackError(error, instance);
 				}),
 			);
+			return instance;
+		});
+		engineSetup = setup.then(() => undefined, () => undefined);
+		let instance: PlaybackEngine | undefined;
+		try {
+			instance = await setup;
+			if (!instance || !isCurrent()) return;
+			await instance.load(src, startTime);
+			if (!isCurrent()) return;
+			const preferred = tracks.value.find(track => track.height === playerConfig.quality.preferred);
+			if (!autoQuality.value && preferred && !preferred.active) instance.selectTrack(preferred, true);
+			loadingSource = false;
+			if (playing.value || autoplay) await playMedia(instance, generation, autoplay && !playing.value);
+		} catch (error) {
+			if (!isCurrent()) return;
+			loadingSource = false;
+			if (instance) await handlePlaybackError(error, instance);
+			else failPlayback(error);
+		} finally {
+			if (isCurrent()) loadingSource = false;
+		}
+	}
 
-			/**
-			 * 加载视频。
-			 */
-			const initialSource = loadedSource;
-			try {
-				await instance.load(initialSource);
-				if (!autoQuality.value)
-					for (let id = 0; id < tracks.value.length; id++)
-						if (tracks.value[id].height === playerConfig.quality.preferred) {
-							instance.selectTrack(tracks.value[id], true);
-							break;
-						}
-			} catch (error) {
-				if (instance.isForbiddenError(error) && initialSource === loadedSource)
-					await refreshExpiredSource(true);
-				else
-					console.error("ERROR", "Failed to load the video:", error);
-			}
+	function retryPlayback() {
+		const time = media.value?.currentTime ?? 0;
+		void loadSource(loadedSource, false, Number.isFinite(time) ? time : 0);
+	}
+
+	watch(playing, playing => {
+		// 手动切换画质加载期间只记录播放意图，加载完成后再执行。
+		if (qualitySwitching.value) {
+			resumeAfterQualitySwitch = playing;
+			return;
+		}
+		const instance = engine.value;
+		if (!instance || loadingSource || playbackError.value) return;
+		if (playing && instance.media.paused) void playMedia(instance, sourceGeneration);
+		else if (!playing && !instance.media.paused) instance.media.pause();
+	});
+
+	watch([() => props.src, () => props.partId, () => props.videoId, part], ([src]) => {
+		if (!disposed && video.value) {
+			const resume = playing.value || Boolean(media.value && !media.value.paused);
+			void loadSource(src, resume);
 		}
 	});
 
-	onBeforeUnmount(async () => {
-		detachMediaListeners();
+	onMounted(() => {
+		void loadSource(props.src, playing.value, !Number.isFinite(currentTime.value) ? 0 : currentTime.value, !playing.value && settings.autoplay);
+	});
+
+	onBeforeUnmount(() => {
+		disposed = true;
+		sourceGeneration++;
 		refreshing?.controller.abort();
 		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		clearInterval(refreshStatsIntervalId.value);
+		clearTimeout(hideControllerTimeoutId.value);
+		clearTimeout(hideCursorTimeoutId.value);
+		clearTimeout(dblClickTimeoutId.value);
 		clearFullscreenInert();
-		for (const unsubscribe of unsubscribeEngineEvents) unsubscribe();
-		unsubscribeEngineEvents.length = 0;
-		if (engine.value) {
-			await engine.value.destroy();
-			engine.value = undefined;
-		}
+		detachMediaListeners();
+		void engineSetup.then(disposeEngine).catch(error => {
+			console.error("Failed to dispose playback engine:", error);
+		});
 	});
 
 	/** 检查手动切换画质是否完成的轮询间隔（毫秒）。 */
@@ -506,7 +590,6 @@
 	const QUALITY_SWITCH_TIMEOUT = 15_000;
 	/** 等待刷新解码器的 `seeked` 事件的最长时间（毫秒）。 */
 	const QUALITY_SWITCH_SEEK_TIMEOUT = 3000;
-	let qualitySwitchId = 0;
 
 	/**
 	 * 缓冲区间中是否包含从指定时间开始足够长的连续缓冲？相邻的区间视为连续。
@@ -595,10 +678,7 @@
 			return;
 		}
 		resumeAfterQualitySwitch = false;
-		media.value?.play().catch(error => {
-			playing.value = false;
-			console.error("Failed to resume after quality switch:", error);
-		});
+		if (engine.value) void playMedia(engine.value, sourceGeneration);
 	}
 
 	/**
@@ -639,7 +719,7 @@
 	 * 视频暂停事件；手动切换画质加载期间的暂停由切换逻辑发起，不改变用户期望的播放状态。
 	 */
 	function onPause() {
-		if (!qualitySwitching.value) playing.value = false;
+		if (!qualitySwitching.value && !loadingSource && !refreshing) playing.value = false;
 	}
 
 	let attachedMedia: PlaybackMedia | undefined;
@@ -659,18 +739,8 @@
 	 * 绑定当前媒体对象的事件。软解媒体对象不是 DOM 元素，因此不使用按元素自动重绑定的监听器。
 	 * @param element - 媒体对象。
 	 */
-	/**
-	 * 绑定当前媒体对象的事件。软解媒体对象不是 DOM 元素，因此不使用按元素自动重绑定的监听器。
-	 * @param element - 媒体对象。
-	 */
 	function attachMediaListeners(element: PlaybackMedia) {
 		detachMediaListeners();
-		const onCanPlayThrough = () => {
-			lastMediaTime = element.currentTime;
-			currentTime.value = lastMediaTime;
-			splash.value = false;
-		};
-		const alreadyPlayable = element.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA;
 		attachedMediaListeners = [
 			["play", onPlay],
 			["play", () => void refreshExpiredSource(false)],
@@ -678,16 +748,15 @@
 			["playing", onPlaying],
 			["ratechange", onRateChange],
 			["timeupdate", onTimeUpdate],
+			["loadedmetadata", () => duration.value = element.duration],
 			["canplay", onCanPlay],
 			["progress", updateBuffered],
 			["ended", () => ended.value = true],
 			["waiting", () => waiting.value = true],
 		];
-		if (!alreadyPlayable) attachedMediaListeners.push(["canplaythrough", onCanPlayThrough, { once: true }]);
 		attachedMedia = element;
 		for (const [type, listener, options] of attachedMediaListeners) element.addEventListener(type, listener, options);
-		onCanPlay();
-		if (alreadyPlayable) onCanPlayThrough();
+		if (element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) onCanPlay();
 	}
 
 	const selectedTrack = computed({
@@ -758,11 +827,11 @@
 	function onCanPlay() {
 		const mediaElement = media.value;
 		if (!mediaElement) return;
-		if (!qualitySwitching.value) playing.value = !mediaElement.paused;
 		duration.value = mediaElement.duration;
 		mediaElement.preservesPitch = preservesPitch.value;
 		mediaElement.volume = volume.value ** 2; // 使用对数音量。
 		mediaElement.muted = muted.value;
+		splash.value = false;
 		waiting.value = false;
 		updateBuffered();
 	}
@@ -1062,12 +1131,13 @@
 					v-show="engine?.kind !== 'soft'"
 					ref="video"
 					class="player"
+					crossorigin="anonymous"
 					:class="videoFilterClass"
 					:style="videoFilterStyle"
-					:autoplay="settings.autoplay"
 					playsinline
 				></video>
 				<canvas
+					:key="softCanvasKey"
 					v-show="engine?.kind === 'soft'"
 					ref="softCanvas"
 					class="player"
@@ -1083,7 +1153,10 @@
 						:style="{ opacity: settings.danmaku.opacity }"
 					/>
 					<PlayerVideoSplash v-model="splash" />
-					<div v-if="playbackError" class="playback-error" role="alert">{{ t("player.error.loadMedia") }}</div>
+					<div v-if="playbackError" class="playback-error" @pointerup.stop>
+						<span role="alert">{{ playbackErrorMessage }}</span>
+						<Button @click="retryPlayback">{{ t("retry") }}</Button>
+					</div>
 					<div v-else-if="splash || waiting || qualitySwitching" class="waiting">
 						<ProgressRing />
 					</div>
@@ -1266,13 +1339,15 @@
 				inset: 0;
 			}
 
-			.waiting,
-			.playback-error {
+			.waiting {
 				@include flex-center;
 				pointer-events: none;
 			}
 
 			.playback-error {
+				@include flex-center;
+				flex-direction: column;
+				gap: 12px;
 				color: white;
 			}
 		}

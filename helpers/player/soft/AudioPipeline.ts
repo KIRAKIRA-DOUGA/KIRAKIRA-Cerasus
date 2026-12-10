@@ -36,7 +36,7 @@ export class AudioPipeline {
 	private running = false;
 	private pausedMediaTime: number | undefined;
 	private stateToken = 0;
-	private suspendTimeout: Timeout | undefined;
+	private suspendTimeout: ReturnType<typeof setTimeout> | undefined;
 	private suspendResolve: (() => void) | undefined;
 
 	/**
@@ -209,7 +209,7 @@ export class AudioPipeline {
 				output: data => this.outputSerial = this.outputSerial.then(() => this.scheduleData(data)).finally(() => data.close()),
 				error: error => this.onError?.(error),
 			});
-		
+
 		this.decoder.configure(config);
 	}
 

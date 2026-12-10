@@ -12,6 +12,8 @@ export type VideoPartDto = {
 	videoPartTitle: string;
 	/** 视频直链 */
 	link: string;
+	/** 分 P 时长（毫秒）；历史直链可能没有该值。 */
+	duration?: number;
 	/** R2 视频素材 ID。 */
 	assetId?: string;
 	/** 正在转码中、尚不可播放的分辨率档位。 */
@@ -301,6 +303,7 @@ export type SelfVideoReviewDto = SelfVideoReviewRejectionDto & {
 
 export type SelfVideoPartReviewDto = SelfVideoReviewRejectionDto & {
 	pendingReview?: boolean;
+	pendingTitle?: string;
 	reviewStatus?: VideoReviewStatus;
 	processingState?: "ready" | "waiting" | "failed";
 	pendingAssetId?: string;
@@ -643,4 +646,11 @@ export type DeleteVideoResponseDto = {
 	message?: string;
 	/** 创作者删除失败的原因。 */
 	code?: string;
+};
+
+export type VideoVoteResponseDto = {
+	success: boolean;
+	message?: string;
+	videoUpvoteCount?: number;
+	videoDownvoteCount?: number;
 };

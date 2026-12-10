@@ -23,6 +23,8 @@
 	const videos = ref<GetSelfVideosResponseDto>();
 	const page = ref(1);
 	const pageSize = ref(20);
+	const videosCount = ref<number>();
+	const pages = computed(() => Math.max(1, Math.ceil((videosCount.value ?? 0) / pageSize.value)));
 	const totalViewCount = computed(() => videos.value?.videos.reduce((total, video) => total + (video.watchedCount ?? 0), 0));
 	let videoRequestId = 0;
 	let isFetchingVideos = false;
@@ -63,6 +65,11 @@
 			}, headerCookie);
 			if (requestId !== videoRequestId) return;
 			if (!videosResponse.success) throw new Error(videosResponse.message);
+			videosCount.value = videosResponse.videosCount;
+			if (page.value > pages.value) {
+				page.value = pages.value;
+				return;
+			}
 			videos.value = videosResponse;
 		} catch (error) { console.error(error); } finally {
 			if (requestId === videoRequestId) isFetchingVideos = false;
@@ -77,11 +84,13 @@
 		if (!videos.value) return;
 		const remainingVideos = videos.value.videos.filter(video => video.videoId !== videoId);
 		const removedCount = videos.value.videos.length - remainingVideos.length;
+		videosCount.value = Math.max(0, videos.value.videosCount - removedCount);
 		videos.value = {
 			...videos.value,
 			videos: remainingVideos,
-			videosCount: Math.max(0, videos.value.videosCount - removedCount),
+			videosCount: videosCount.value,
 		};
+		if (page.value > pages.value) page.value = pages.value;
 	}
 
 	/**
@@ -93,7 +102,7 @@
 		if (!selfUserInfoStore.userInfo.roles?.includes("administrator"))
 			try {
 				if ((await getUploadTarget("provider")).provider !== "r2") {
-					useToast("测试阶段该功能仅限管理员使用。", "warning", 5000);
+					useToast(t("toast.upload_provider_admin_only"), "warning", 5000);
 					return;
 				}
 			} catch {
@@ -182,8 +191,8 @@
 	 */
 	async function handleSubmitted() {
 		resetUploadEditor();
-		page.value = 1;
-		await fetchUserVideoData();
+		if (page.value !== 1) page.value = 1;
+		else await fetchUserVideoData();
 	}
 
 	const { pause: pauseVideoPolling, resume: resumeVideoPolling } = useIntervalFn(() => {
@@ -226,9 +235,11 @@
 			fetchUserVideoData(true);
 	});
 	watch([() => selfUserInfoStore.isLoggedIn, () => selfUserInfoStore.userInfo.uid], () => {
-		page.value = 1;
-		fetchUserVideoData();
+		videosCount.value = undefined;
+		if (page.value !== 1) page.value = 1;
+		else void fetchUserVideoData();
 	});
+	watch([page, pageSize], () => void fetchUserVideoData());
 	await fetchUserVideoData();
 </script>
 
@@ -251,10 +262,6 @@
 				<p class="value">{{ value }}</p>
 			</div>
 		</DefineCountCard>
-
-		<InfoBar type="warning" :title="$t('severity.warning')">
-			{{ $t("under_construction.feature_admin_only") }}
-		</InfoBar>
 
 		<!-- TODO: 临时 SoftButton，之后请在 UploadEditor 的 Submit 按钮左边放一个取消。 -->
 		<SoftButton icon="close" v-if="showEditor" @click="cancelUpdate" />
@@ -289,7 +296,7 @@
 						<div class="outline normal"></div>
 						<div class="outline successful"></div>
 					</div>
-					<CountCard :value="videos?.videosCount ?? '—'" icon="movie" :name="$t('video', 2)" />
+					<CountCard :value="videosCount ?? '—'" icon="movie" :name="$t('video', 2)" />
 					<CountCard :value="totalViewCount ?? '—'" icon="play" :name="$t('sort.view')" />
 				</div>
 				<ClientOnly>
@@ -317,6 +324,7 @@
 							@refresh="refreshUserVideoData"
 						/>
 					</div>
+					<Pagination v-if="pages > 1" v-model="page" :pages />
 				</ClientOnly>
 			</div>
 
