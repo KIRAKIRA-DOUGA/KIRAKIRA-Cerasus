@@ -4,6 +4,7 @@
 	import { ScrollContainer } from "#components";
 
 	definePageMeta({
+		key: route => route.path,
 		layout: {
 			props: {
 				flatAppBar: true,
@@ -12,13 +13,42 @@
 		},
 	});
 
+	type VideoData = GetVideoByKvidResponseDto["video"];
+
 	const windowSize = useWindowSize();
 	const isMobileWidth = computed(() => windowSize.width.value <= numbers.tabletMaxWidth);
 
 	const route = useRoute();
 	const kvid = +route.params.kvid;
-	const videoSource = ref<string>();
 	const videoDetails = ref<VideoData>();
+	const voting = ref(false);
+
+	/**
+	 * 提交或撤销投票，仅在后端确认成功时更新状态。
+	 * @param action - 投票操作。
+	 */
+	async function updateVote(action: "like" | "dislike") {
+		const video = videoDetails.value;
+		if (!video || voting.value) return;
+		const upvote = action === "like";
+		const cancel = Boolean(upvote ? video.userHasUpvoted : video.userHasDownvoted);
+		voting.value = true;
+		try {
+			const result = await api.video.voteVideo(video.videoId, upvote ? "upvote" : "downvote", cancel);
+			if (!result.success) return;
+			if (upvote) {
+				if (result.videoUpvoteCount !== undefined) video.videoUpvoteCount = result.videoUpvoteCount;
+				video.userHasUpvoted = !cancel;
+			} else {
+				if (result.videoDownvoteCount !== undefined) video.videoDownvoteCount = result.videoDownvoteCount;
+				video.userHasDownvoted = !cancel;
+			}
+		} catch {
+			useToast(t("toast.something_went_wrong"), "error");
+		} finally {
+			voting.value = false;
+		}
+	}
 	const isBlockedByUploader = ref(false);
 	const selectedTab = ref("info");
 	const transitionName = ref("page-jump-in");
@@ -27,12 +57,46 @@
 	const currentLanguage = computed(getCurrentLocale); // 当前用户的语言
 	// const recommendations = ref<Videos200ResponseVideosInner[]>();
 
+	/** 按分 P ID 升序排序后的分 P 列表。 */
+	const videoParts = computed(() => videoDetails.value?.videoPart?.toSorted((a, b) => a.id - b.id) ?? []);
+
+	/** 当前选中的分 P 序号（从 1 开始），通过网址查询参数 `p` 指定，无效或越界时收敛到有效范围。 */
+	const currentPart = computed({
+		get: () => {
+			const count = videoParts.value.length;
+			const parsed = parseInt(String(route.query.p ?? ""), 10);
+			if (!Number.isFinite(parsed) || parsed < 1) return 1;
+			if (count > 0 && parsed > count) return count;
+			return parsed;
+		},
+		set: part => {
+			navigateTo({ query: { ...route.query, p: String(part) } }, { replace: true });
+		},
+	});
+
+	/** 是否显示播放列表？仅在有多个分 P 时显示。 */
+	const showPlaylist = computed(() => videoParts.value.length > 1);
+
+	watch(showPlaylist, showPlaylist => {
+		if (!showPlaylist && selectedTab.value === "playlist") selectedTab.value = "info";
+	});
+
+	/** 当前选中分 P 的数据。 */
+	const videoPartData = computed(() => videoParts.value[currentPart.value - 1]);
+	const danmakuPartId = computed(() => videoPartData.value?.partId);
+	const danmakuPartKey = computed(() => danmakuPartId.value ?? currentPart.value);
+	const videoSource = computed(() => videoPartData.value?.link);
+	const transcodingHeights = computed(() => videoPartData.value?.pendingTiers?.map(tier => parseInt(tier, 10)) ?? []);
+
 	const playing = ref(false);
 	const currentTime = ref(NaN);
 	const sendDanmaku = ref<DanmakuComment[]>();
 	const insertDanmaku = ref<DanmakuListItem[]>();
 
-	type VideoData = GetVideoByKvidResponseDto["video"];
+	watch(danmakuPartKey, () => {
+		sendDanmaku.value = undefined;
+		insertDanmaku.value = [];
+	}, { flush: "sync" });
 
 	/**
 	 * Fetch video data.
@@ -56,9 +120,7 @@
 
 			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
-			const videoPartData = videoData?.videoPart?.[0]; // TODO: 因为要做 分P 视频，所以这里获取到的视频是一个数组，这里暂时取了数组第 0 位。应改进为读取数组中的所有视频，并根据 id 排序渲染成 分P 列表
-			if (videoData?.title && videoPartData?.link) {
-				videoSource.value = videoPartData.link;
+			if (videoData?.title)
 				videoDetails.value = {
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
@@ -69,19 +131,26 @@
 					videoCategory: videoData.videoCategory ?? "",
 					copyright: videoData.copyright,
 					image: videoData.image,
+					uploaderId: videoData.uploaderId,
+					description: videoData.description,
+					videoUpvoteCount: videoData.videoUpvoteCount,
+					videoDownvoteCount: videoData.videoDownvoteCount,
+					userHasUpvoted: videoData.userHasUpvoted,
+					userHasDownvoted: videoData.userHasDownvoted,
 				};
-			} else
+			else
 				handleError(t("toast.video_invalid_result"));
 		} else
 			handleError(t("toast.video_no_id"));
 	}
 
-	watch(() => kvid, fetchVideoData);
+	if (import.meta.server)
+		useResponseHeader("Cache-Control").value = "private, no-store";
 	await fetchVideoData();
 
-	useHead({
+	useHead(() => ({
 		title: title.value,
-		meta: [
+		meta: videoDetails.value ? [
 			{ property: "og:type", content: "video" },
 			{ property: "og:title", content: title },
 			{ property: "og:description", content: videoDetails.value?.description },
@@ -91,15 +160,16 @@
 			{ name: "twitter:title", content: title },
 			{ name: "twitter:description", content: videoDetails.value?.description },
 			{ name: "twitter:image", content: videoDetails.value?.image },
-		],
-	});
+		] : [{ name: "robots", content: "noindex" }],
+	}));
 
 	const [DefineComments, Comments] = createReusableTemplate();
 	const [DefineDanmakus, Danmakus] = createReusableTemplate();
 </script>
 
 <template>
-	<div class="container" :class="{ playing }">
+	<ContentUnavailable v-if="!videoDetails" icon="visibility_off" :title="$t('video_review.content_unavailable')" page />
+	<div v-else class="container" :class="{ playing }">
 		<DefineComments>
 			<ClientOnly>
 				<LazyCreationComments :videoId="kvid" :editable="!isBlockedByUploader" />
@@ -108,18 +178,30 @@
 
 		<DefineDanmakus>
 			<ClientOnly>
-				<PlayerVideoDanmakuList v-model="insertDanmaku" />
-				<PlayerVideoDanmakuSender v-model="sendDanmaku" :videoId="videoDetails?.videoId ?? 0" :currentTime :editable="!isBlockedByUploader" />
+				<PlayerVideoDanmakuList :key="`list-${danmakuPartKey}`" :danmaku="insertDanmaku" />
+				<PlayerVideoDanmakuSender
+					v-if="videoSource && (danmakuPartId || currentPart === 1)"
+					v-model="sendDanmaku"
+					:videoId="videoDetails?.videoId ?? 0"
+					:partId="danmakuPartId"
+					:currentTime
+					:editable="!isBlockedByUploader"
+				/>
 			</ClientOnly>
 		</DefineDanmakus>
 
 		<div class="player-container">
 			<PlayerVideo
-				v-if="videoSource !== undefined"
+				v-if="videoSource"
 				:videoId="videoDetails?.videoId ?? 0"
+				:partId="danmakuPartId"
+				:assetId="videoPartData?.assetId"
 				:src="videoSource"
+				:transcodingHeights
+				:parts="videoParts"
 				:title
 				:thumbnail
+				v-model:part="currentPart"
 				v-model:playing="playing"
 				v-model:currentTime="currentTime"
 				v-model:sendDanmaku="sendDanmaku"
@@ -133,6 +215,7 @@
 				<TabItem id="info">{{ $t("info") }}</TabItem>
 				<TabItem id="comments">{{ $t("comments") }}</TabItem>
 				<TabItem id="danmakus">{{ $t("danmaku.title", 2) }}</TabItem>
+				<TabItem v-if="showPlaylist" id="playlist">{{ $t("player.playlist.title") }}</TabItem>
 			</TabBar>
 		</div>
 		<div class="below-player">
@@ -145,13 +228,18 @@
 								:category="videoDetails?.videoCategory!"
 								:title="videoDetails?.title ?? ''"
 								:videoId="videoDetails?.videoId ?? NaN"
+								:uploaderId="videoDetails?.uploaderId ?? -1"
 								:copyright="(videoDetails?.copyright! as Copyright)"
 								:tags="videoDetails?.videoTagList.map(tag => getDisplayVideoTagWithCurrentLanguage(currentLanguage, tag)) ?? []"
 								:cover="videoDetails?.image"
+								:videoUpvoteCount="videoDetails?.videoUpvoteCount"
+								:videoDownvoteCount="videoDetails?.videoDownvoteCount"
+								:userHasUpvoted="videoDetails?.userHasUpvoted"
+								:userHasDownvoted="videoDetails?.userHasDownvoted"
+								:voting
+								@vote="updateVote"
 							/>
-							<p class="description">
-								<Preserves>{{ videoDetails?.description }}</Preserves>
-							</p>
+							<TextEditorRtfReadonly :contentJsonString="videoDetails?.description" :editable="false" />
 							<Comments v-if="!isMobileWidth" />
 						</div>
 						<div class="right">
@@ -171,6 +259,11 @@
 					</div>
 					<div v-else-if="selectedTab === 'danmakus'" class="danmakus">
 						<Danmakus v-if="isMobileWidth" />
+					</div>
+					<div v-else-if="selectedTab === 'playlist' && showPlaylist" class="playlist">
+						<ClientOnly>
+							<PlayerVideoPanelPlaylist v-if="isMobileWidth" v-model:part="currentPart" :parts="videoParts" />
+						</ClientOnly>
 					</div>
 				</Transition>
 			</component>
@@ -231,6 +324,9 @@
 		}
 
 		.info {
+			min-width: 0;
+			max-width: 100%;
+
 			@include computer {
 				display: flex;
 				margin-top: 24px;
@@ -241,7 +337,8 @@
 			width: 100%;
 		}
 
-		.danmakus {
+		.danmakus,
+		.playlist {
 			display: flex;
 			flex-direction: column;
 			height: 100%;
@@ -260,7 +357,16 @@
 	}
 
 	.left {
+		flex: 1 1 0;
 		width: 100%;
+		min-width: 0;
+		max-width: 100%;
+
+		.text-editor-rtf-readonly {
+			min-width: 0;
+			max-width: 100%;
+			overflow-wrap: anywhere;
+		}
 
 		.creation-comments {
 			margin-top: 32px;

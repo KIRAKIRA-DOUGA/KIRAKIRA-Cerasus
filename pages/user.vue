@@ -151,7 +151,7 @@
 									<MenuItem icon="block" @click="blockUser">{{ $t("block_and_hide.block.user") }}</MenuItem>
 								</Menu>
 								<FollowButton v-if="!isSelf" :uid="urlUid" :isFollowing />
-								<SoftButton v-if="isSelf" href="/settings/profile" icon="edit" />
+								<SoftButton v-if="isSelf" href="/settings/profile" icon="edit" :active="false" />
 							</div>
 						</template>
 					</UserContent>

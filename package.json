@@ -25,9 +25,10 @@
 	"author": "KIRAKIRA Project Team",
 	"scripts": {
 		"dev:local": "cross-env pnpm run dev:local-stg",
-		"dev:local-stg": "cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_IMAGES_PROVIDER=cloudflare-stg VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxt dev --host",
-		"dev:local-prod": "cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_IMAGES_PROVIDER=cloudflare-prod VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-yvgxn6arnuae3q89.cloudflarestream.com/ nuxt dev --host",
-		"dev:stg": "cross-env VITE_BACKEND_URI=https://localhost:3000/api/staging VITE_CLOUDFLARE_IMAGES_PROVIDER=cloudflare-stg VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxt dev --host",
+		"dev:local-stg": "cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxt dev --host",
+		"dev:local-prod": "cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-yvgxn6arnuae3q89.cloudflarestream.com/ nuxt dev --host",
+		"dev:stg": "cross-env VITE_BACKEND_URI=https://localhost:3000/api/staging VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxt dev --host",
+		"dev:indev": "cross-env VITE_BACKEND_URI=https://localhost:3000/api/indev VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxt dev --host",
 		"build": "nuxt build",
 		"generate": "nuxt generate",
 		"preview": "nuxt preview",
@@ -119,7 +120,8 @@
 		"typescript-eslint": "^8.74.0",
 		"vite-plugin-devtools-json": "^1.1.2",
 		"vue": "^3.5.46",
-		"vue-eslint-parser": "^10.4.2"
+		"vue-eslint-parser": "^10.4.2",
+		"vue-tsc": "^3.4.1"
 	},
 	"dependencies": {
 		"@number-flow/vue": "^0.5.2",
@@ -138,11 +140,13 @@
 		"@vueuse/gesture": "^2.0.0",
 		"@vueuse/head": "^2.0.0",
 		"@vueuse/nuxt": "^15.1.0",
+		"cos-js-sdk-v5": "1.10.1",
 		"css-tree": "^3.2.1",
 		"danmaku": "^2.0.10",
 		"ipx": "^4.1.0",
 		"js-confetti": "^0.13.1",
 		"lottie-web": "^5.13.0",
+		"mediabunny": "1.66.5",
 		"mediainfo.js": "^0.3.9",
 		"mitt": "^3.0.1",
 		"node-vibrant": "^4.0.4",

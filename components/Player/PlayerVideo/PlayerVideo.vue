@@ -4,19 +4,30 @@
 </docs>
 
 <script setup lang="ts">
-	import type shaka from "shaka-player";
+	import type { PlaybackEngine, PlaybackMedia, PlaybackRange, PlaybackTrack } from "helpers/player";
+	import { createPlaybackEngine, getPlaybackErrorReason, isDashPlaybackSource, isRecoverablePlaybackError } from "helpers/player";
+	import type { PlaybackErrorReason } from "helpers/player/errors";
+	import { continuousBufferedEnd, fromTimeRanges, rangesEqual } from "helpers/player/ranges";
 	import { numbers } from "virtual:scss-var:theme/_variables";
-	import { basicDanmakuCommentStyle, createDanmakuComment } from "./PlayerVideoDanmakuSender.vue";
+	import { basicDanmakuCommentStyle } from "./PlayerVideoDanmakuSender.vue";
 
 	const props = defineProps<{
 		/** 视频源。 */
 		src: string;
 		/** 视频 ID。 */
 		videoId: number;
+		/** 当前分 P 的稳定 ID。 */
+		partId?: string;
+		/** 当前分 P 的 R2 素材 ID。 */
+		assetId?: string;
 		/** 视频标题。 */
 		title: string;
 		/** 视频封面地址。 */
 		thumbnail?: string;
+		/** 正在转码中的画质高度列表。 */
+		transcodingHeights?: number[];
+		/** 分 P 列表。 */
+		parts?: VideoPartDto[];
 	}>();
 
 	const { t } = useI18n();
@@ -32,13 +43,18 @@
 	const currentTime = defineModel<number>("currentTime", { default: NaN });
 	const duration = ref(NaN);
 	const buffered = ref<[number, number][]>([]);
-	const isTimeUpdating = ref(false);
+	let lastMediaTime = NaN;
 	const ended = ref(false);
 	const waiting = ref(true);
+	/** 是否正在手动切换画质？切换期间 `playing` 表示用户期望的播放状态，视频元素保持暂停。 */
+	const qualitySwitching = ref(false);
+	let resumeAfterQualitySwitch = false;
+	let qualitySwitchIntervalId: Timeout | undefined;
+	let qualitySwitchId = 0;
 	const showStats = ref(false);
 	const splash = ref(true);
 	const showAboutPlayer = ref(false);
-	const activeTrack = ref<shaka.extern.Track>();
+	const activeTrack = ref<PlaybackTrack>();
 	const autoQuality = ref(true);
 	const settings = reactive<PlayerVideoSettings>({
 		autoplay: false,
@@ -104,11 +120,15 @@
 		return classNames;
 	});
 
-	const tracks = ref<shaka.extern.Track[]>([]);
+	const tracks = ref<PlaybackTrack[]>([]);
 	const video = ref<HTMLVideoElement>();
+	const softCanvas = ref<HTMLCanvasElement>();
+	const softCanvasKey = ref(0);
+	const media = shallowRef<PlaybackMedia>();
 	const playerVideoMain = ref<HTMLDivElement>();
-	const { exit: exitFullscreen, enter: enterFullscreen } = useFullscreen();
+	const { isFullscreen: isNativeFullscreen, exit: exitFullscreen, enter: enterFullscreen } = useFullscreen();
 	const fullscreen = ref(false); // 是否独占整个浏览器画面？
+	let enteredNativeFullscreen = false; // 是否是通过全屏 API 进入的全屏？
 	const resample = computed({ get: () => !preservesPitch.value, set: value => preservesPitch.value = !value });
 	const menu = ref<MenuModel>();
 	const showDanmaku = ref(true);
@@ -119,26 +139,25 @@
 	const dblClickCount = ref(0);
 	const dblClickTimeoutId = ref<Timeout>();
 	const refreshStatsIntervalId = ref<Timeout>();
+	/** 当前选中的分 P 序号（从 1 开始）。 */
+	const part = defineModel<number>("part", { default: 1 });
 	const willSendDanmaku = defineModel<DanmakuComment[]>("sendDanmaku");
+	/** 当前分 P 完整的弹幕列表。 */
 	const willInsertDanmaku = defineModel<DanmakuListItem[]>("insertDanmaku");
+	let sentDanmakuItems: DanmakuListItem[] = [];
 	const initialDanmaku = ref<DanmakuComment[]>();
 	const screenOrientationBeforeFullscreen = ref<OrientationType>("portrait-primary");
 	const playerVideoControllerMouseDown = ref(false);
 	const playerConfig = useAppSettingsStore().player;
 
-	watch(playing, playing => {
-		if (!video.value) return;
-		video.value[playing ? "play" : "pause"]();
-	});
-
 	watch(currentTime, currentTime => {
-		if (!video.value || isTimeUpdating.value) return;
-		video.value.currentTime = currentTime;
+		if (!media.value || currentTime === lastMediaTime) return;
+		media.value.currentTime = currentTime;
 	});
 
 	watch(preservesPitch, preservesPitch => {
-		if (!video.value) return;
-		video.value.preservesPitch = preservesPitch;
+		if (!media.value) return;
+		media.value.preservesPitch = preservesPitch;
 		playerConfig.rate.preservesPitch = preservesPitch;
 	});
 
@@ -147,21 +166,22 @@
 	});
 
 	watch(playbackRate, playbackRate => {
-		if (!video.value) return;
-		video.value.playbackRate = playbackRate;
+		if (!media.value) return;
+		media.value.playbackRate = playbackRate;
 	});
 
 	watch(volume, volume => {
 		const logarithmicVolume = volume ** 2; // 使用对数音量。
-		if (video.value) {
-			video.value.volume = logarithmicVolume;
-			playerConfig.audio.volume = volume;
-		}
+		if (media.value) media.value.volume = logarithmicVolume;
 	});
 
+	watchDebounced(volume, volume => {
+		playerConfig.audio.volume = volume;
+	}, { debounce: 300 });
+
 	watch(muted, muted => {
-		if (video.value) {
-			video.value.muted = muted;
+		if (media.value) {
+			media.value.muted = muted;
 			playerConfig.audio.muted = muted;
 		}
 	});
@@ -212,47 +232,66 @@
 		large: 28,
 	};
 
-	/**
-	 * Fetch video danmaku
-	 */
-	async function fetchDanmaku() {
-		try {
-			const getDanmakuByKvidRequest: GetDanmakuByKvidRequestDto = { videoId: props.videoId };
-			const danmakuListResult = await api.danmaku.getDanmakuByKvid(getDanmakuByKvidRequest);
+	watch([() => props.videoId, () => props.partId, part], async ([videoId, partId, partNumber], _previous, onCleanup) => {
+		let active = true;
+		onCleanup(() => { active = false; });
+		initialDanmaku.value = [];
+		sentDanmakuItems = [];
+		willInsertDanmaku.value = [];
 
-			if (danmakuListResult.success && danmakuListResult.danmaku && danmakuListResult.danmaku.length > 0) {
+		// 缺少稳定 ID 时，旧接口只能查询首个分 P。
+		if (!partId && partNumber !== 1) return;
+
+		try {
+			const danmakuListResult = await api.danmaku.getDanmakuByKvid({ videoId, partId });
+			if (!active) return;
+
+			if (danmakuListResult.success && danmakuListResult.danmaku?.length) {
 				// 初始化视频上的弹幕列表
-				initialDanmaku.value = danmakuListResult.danmaku.map(danmaku => ({
-					text: danmaku.text,
-					mode: danmaku.mode,
-					time: danmaku.time,
-					style: {
+				initialDanmaku.value = danmakuListResult.danmaku.map(danmaku => {
+					const style = {
 						...basicDanmakuCommentStyle,
 						fontSize: `${fontSizes[danmaku.fontSize]}px`,
 						color: `#${danmaku.color}`,
-					},
-				}));
+					};
+					return {
+						text: danmaku.text,
+						mode: danmaku.mode,
+						time: danmaku.time,
+						style,
+						render: danmaku.enableRainbow ? () => {
+							const element = document.createElement("div");
+							element.textContent = danmaku.text;
+							element.classList.add("dm", "dm-rainbow");
+							Object.assign(element.style, style);
+							return element;
+						} : undefined,
+					};
+				});
 				// 初始化视频旁边的弹幕列表
-				willInsertDanmaku.value = danmakuListResult.danmaku.map(danmaku => ({
+				const history = danmakuListResult.danmaku.map(danmaku => ({
 					videoTime: new Duration(danmaku.time),
 					content: danmaku.text,
 					sendTime: new Date(danmaku.editDateTime),
 				}));
+				willInsertDanmaku.value = [...history, ...sentDanmakuItems];
 			}
 		} catch (error) {
+			if (!active) return;
 			useToast(t("player.error.getDanmaku"), "error");
 			console.error("ERROR", "Failed to get danmaku:", error);
 		}
-	}
-	watch(() => props.videoId, fetchDanmaku, { immediate: true });
+	}, { immediate: true });
 
 	watch(willSendDanmaku, danmaku => {
-		if (danmaku)
-			willInsertDanmaku.value = danmaku.map(e => ({
-				videoTime: new Duration(e.time ?? currentTime.value),
-				content: e.text!,
-				sendTime: new Date(), // TODO: Get when did the danmaku send.
-			}));
+		if (!danmaku?.length) return;
+		const newItems = danmaku.map(e => ({
+			videoTime: new Duration(e.time ?? currentTime.value),
+			content: e.text!,
+			sendTime: new Date(),
+		}));
+		sentDanmakuItems.push(...newItems);
+		willInsertDanmaku.value = [...willInsertDanmaku.value ?? [], ...newItems];
 	});
 
 	/**
@@ -271,109 +310,469 @@
 	settings.controller.showFrameByFrame = playerConfig.controller.showFrameByFrame;
 	settings.controller.autoResumePlayAfterSeeking = playerConfig.controller.autoResumePlayAfterSeeking;
 
-	const player = shallowRef<shaka.Player>();
-	const playerVersion = ref("");
+	const engine = shallowRef<PlaybackEngine>();
+	const playerName = computed(() => engine.value?.name ?? "");
+	const playerVersion = computed(() => engine.value?.version ?? "");
+	const unsubscribeEngineEvents: (() => void)[] = [];
 
-	onMounted(async () => {
-		if (!video.value) return;
-		onCanPlay({ target: video.value });
+	// 同一分 P 的分片共用签名目录，过期后换取新清单并恢复位置。
+	const SOURCE_REFRESH_WINDOW_MS = 60_000;
+	const SOURCE_REFRESH_BACKOFF_MS = [2000, 5000];
+	const playbackError = ref<PlaybackErrorReason>();
+	let loadedSource = props.src;
+	const playbackErrorMessage = computed(() => {
+		switch (playbackError.value) {
+			case "unsupported": return t(isDashPlaybackSource(loadedSource) ? "player.error.unsupportedAv1" : "player.error.unsupported");
+			case "network": return t("player.error.network");
+			case "forbidden": return t("player.error.forbidden");
+			case "reclaimed": return t("player.error.reclaimed");
+			default: return t("player.error.loadMedia");
+		}
+	});
+	let sourceGeneration = 0;
+	let engineSetup = Promise.resolve();
+	let loadingSource = false;
+	let disposed = false;
+	type SourceRefresh = { controller: AbortController; forbidden?: unknown };
+	let refreshing: SourceRefresh | undefined;
+	let refreshAttempts: number[] = [];
 
-		if (environment.client) {
-			const shaka = (await import("shaka-player")).default; // 由于 Shaka Player 无法在服务端下渲染，因此必须动态导入。
-			player.value = new shaka.Player();
-			player.value.attach(video.value);
-			const eventManager = new shaka.util.EventManager();
+	/**
+	 * 解析带清单网关签名的视频源链接。
+	 * @param source - 播放器当前加载的清单地址。
+	 * @returns 素材 ID 与过期时间戳，非网关签名清单返回 undefined。
+	 */
+	const parseSignedManifestSource = (source: string): { assetId: string; expires: number } | undefined => {
+		try {
+			const url = new URL(source, location.href);
+			const match = url.pathname.match(/^\/video\/asset\/([a-f0-9]{32})\/manifest$/);
+			const expires = Number(url.searchParams.get("e"));
+			if (!match || !Number.isSafeInteger(expires) || expires <= 0) return undefined;
+			return { assetId: match[1], expires };
+		} catch {
+			return undefined;
+		}
+	};
 
-			playerVersion.value = shaka.Player.version;
+	const failPlayback = (error: unknown) => {
+		console.error("Failed to play video:", error);
+		refreshing?.controller.abort();
+		playbackError.value = getPlaybackErrorReason(error);
+		splash.value = false;
+		waiting.value = false;
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		qualitySwitching.value = false;
+		resumeAfterQualitySwitch = false;
+		playing.value = false;
+		media.value?.pause();
+	};
 
-			/**
-			 * 设置 Shaka Player。
-			 */
-			player.value.configure({
-				abr: {
-					enabled: autoQuality.value,
-				},
-				manifest: {
-					dash: {
-						ignoreMinBufferTime: true, // @see https://shaka-player-demo.appspot.com/docs/api/
-					},
-				},
-			});
+	/**
+	 * 为当前分 P 换取签名清单，加载后恢复之前的播放位置。
+	 * @param force - 是否因分片或清单返回 403 强制刷新？
+	 */
+	const refreshExpiredSource = async (force = false) => {
+		if (refreshing) return;
+		const signed = parseSignedManifestSource(loadedSource);
+		if (!signed || !force && signed.expires > Date.now() / 1000 + 30 || playbackError.value || !engine.value || !media.value) return;
+		const currentRefresh: SourceRefresh = { controller: new AbortController() };
+		const { signal } = currentRefresh.controller;
+		refreshing = currentRefresh;
+		const assetId = props.assetId ?? signed.assetId;
+		const element = media.value;
+		const instance = engine.value;
+		const videoId = props.videoId;
+		const position = element.currentTime;
+		const generation = sourceGeneration;
+		let refreshError: unknown = { status: 403 };
 
-			/**
-			 * 监听首次加载完毕。
-			 */
-			eventManager.listenOnce(video.value, "canplaythrough", () => {
-				currentTime.value = video.value!.currentTime;
-				splash.value = false;
-			});
+		try {
+			for (let attempt = 0; attempt < SOURCE_REFRESH_BACKOFF_MS.length && !signal.aborted; attempt++) {
+				const since = Date.now() - SOURCE_REFRESH_WINDOW_MS;
+				refreshAttempts = refreshAttempts.filter(attempt => attempt > since);
+				const backoff = SOURCE_REFRESH_BACKOFF_MS[refreshAttempts.length];
+				if (backoff === undefined) break;
 
-			/**
-			 * 监听轨道变化事件。
-			 */
-			eventManager.listen(player.value, "trackschanged", () => {
-				tracks.value = player.value!.getVariantTracks();
-				activeTrack.value = tracks.value.find(e => e.active)!;
-			});
+				await delay(backoff);
+				if (signal.aborted) return;
+				refreshAttempts.push(Date.now());
 
-			/**
-			 * 监听自动质量变化事件。
-			 */
-			eventManager.listen(player.value, "adaptation", e => {
-				activeTrack.value = e.newTrack;
-			});
+				try {
+					currentRefresh.forbidden = undefined;
+					const link = await api.video.refreshVideoAssetLink(assetId, videoId, signal);
+					if (signal.aborted) return;
+					if (!link) throw new DOMException("The playback link is missing.", "NetworkError");
+					loadedSource = link;
+					await instance.load(link, position);
+					if (playing.value && !signal.aborted && !currentRefresh.forbidden) await playMedia(instance, generation);
+					if (currentRefresh.forbidden) throw currentRefresh.forbidden;
+				} catch (error) {
+					if (signal.aborted) return;
+					refreshError = error;
+					const reason = getPlaybackErrorReason(error);
+					if (reason !== "network" && !instance.isForbiddenError(error)) break;
+					continue;
+				}
 
-			/**
-			 * 监听手动质量变化事件。
-			 */
-			eventManager.listen(player.value, "variantchanged", e => {
-				activeTrack.value = e.newTrack;
-			});
-
-			/**
-			 * 监听错误事件。
-			 */
-			eventManager.listen(player.value, "error", e => {
-				console.error("Error Code:", e.detail.code, "Object:", e.detail);
-			});
-
-			/**
-			 * 加载视频。
-			 */
-			try {
-				await player.value.load(props.src);
-				if (!autoQuality.value)
-					for (let id = 0; id < tracks.value.length; id++)
-						if (tracks.value[id].height === playerConfig.quality.preferred) {
-							player.value.selectVariantTrack(tracks.value[id], true);
-							break;
-						}
-			} catch (error) {
-				console.error("ERROR", "Failed to load the video:", error);
+				return;
 			}
+
+			if (!signal.aborted) failPlayback(refreshError);
+		} finally {
+			if (refreshing === currentRefresh) refreshing = undefined;
+		}
+	};
+
+	async function handlePlaybackError(error: unknown, instance: PlaybackEngine) {
+		if (!instance.isForbiddenError(error) || !parseSignedManifestSource(loadedSource)) {
+			failPlayback(error);
+			return;
+		}
+		if (refreshing) refreshing.forbidden = error;
+		else await refreshExpiredSource(true);
+	}
+
+	async function playMedia(instance: PlaybackEngine, generation: number, autoplay = false) {
+		try {
+			await instance.media.play();
+		} catch (error) {
+			if (disposed || generation !== sourceGeneration || instance !== engine.value) return;
+			if (error instanceof DOMException && (error.name === "AbortError" || autoplay && error.name === "NotAllowedError")) return;
+			await handlePlaybackError(error, instance);
+		}
+	}
+
+	async function disposeEngine() {
+		detachMediaListeners();
+		for (const unsubscribe of unsubscribeEngineEvents.splice(0)) unsubscribe();
+		const instance = engine.value;
+		engine.value = undefined;
+		media.value = undefined;
+		await instance?.destroy();
+	}
+
+	// 分 P 可能使用不同的媒体格式，需按新源选择内核。
+	async function loadSource(src: string, resume: boolean, startTime = 0, autoplay = false) {
+		const generation = ++sourceGeneration;
+		const isCurrent = () => !disposed && generation === sourceGeneration;
+		refreshing?.controller.abort();
+		refreshing = undefined;
+		refreshAttempts = [];
+		playbackError.value = undefined;
+		loadedSource = src;
+		loadingSource = true;
+		splash.value = true;
+		waiting.value = true;
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		qualitySwitching.value = false;
+		resumeAfterQualitySwitch = false;
+		lastMediaTime = startTime;
+		currentTime.value = startTime;
+		duration.value = NaN;
+		buffered.value = [];
+		ended.value = false;
+		tracks.value = [];
+		activeTrack.value = undefined;
+		playing.value = resume && !autoplay;
+
+		// 串行替换 DOM 上的内核，防止较早的分 P 请求占用新内核的视频元素。
+		const setup = engineSetup.then(async () => {
+			if (!isCurrent()) return;
+			await disposeEngine();
+			if (!isCurrent()) return;
+			softCanvasKey.value++;
+			await nextTick();
+			if (!isCurrent() || !video.value || !softCanvas.value) return;
+			if (!src) throw new Error("The playback source is missing.");
+			const instance = await createPlaybackEngine({ video: video.value, canvas: softCanvas.value }, { autoQuality: autoQuality.value }, src);
+			if (!isCurrent()) {
+				await instance.destroy();
+				return;
+			}
+			engine.value = instance;
+			media.value = instance.media;
+			instance.media.playbackRate = playbackRate.value;
+			instance.media.volume = volume.value ** 2;
+			instance.media.muted = muted.value;
+			instance.media.preservesPitch = preservesPitch.value;
+			attachMediaListeners(instance.media);
+
+			unsubscribeEngineEvents.push(
+				instance.on("trackschanged", newTracks => {
+					tracks.value = newTracks;
+					activeTrack.value = newTracks.find(e => e.active);
+				}),
+				instance.on("trackchange", track => {
+					activeTrack.value = track;
+				}),
+				instance.on("error", error => {
+					if (!isCurrent() || playbackError.value || loadingSource) return;
+					if (instance.isForbiddenError(error) || !isRecoverablePlaybackError(error)) void handlePlaybackError(error, instance);
+				}),
+			);
+			return instance;
+		});
+		engineSetup = setup.then(() => undefined, () => undefined);
+		let instance: PlaybackEngine | undefined;
+		try {
+			instance = await setup;
+			if (!instance || !isCurrent()) return;
+			await instance.load(src, startTime);
+			if (!isCurrent()) return;
+			const preferred = tracks.value.find(track => track.height === playerConfig.quality.preferred);
+			if (!autoQuality.value && preferred && !preferred.active) instance.selectTrack(preferred, true);
+			loadingSource = false;
+			if (playing.value || autoplay) await playMedia(instance, generation, autoplay && !playing.value);
+		} catch (error) {
+			if (!isCurrent()) return;
+			loadingSource = false;
+			if (instance) await handlePlaybackError(error, instance);
+			else failPlayback(error);
+		} finally {
+			if (isCurrent()) loadingSource = false;
+		}
+	}
+
+	function retryPlayback() {
+		const time = media.value?.currentTime ?? 0;
+		void loadSource(loadedSource, false, Number.isFinite(time) ? time : 0);
+	}
+
+	watch(playing, playing => {
+		// 手动切换画质加载期间只记录播放意图，加载完成后再执行。
+		if (qualitySwitching.value) {
+			resumeAfterQualitySwitch = playing;
+			return;
+		}
+		const instance = engine.value;
+		if (!instance || loadingSource || playbackError.value) return;
+		if (playing && instance.media.paused) void playMedia(instance, sourceGeneration);
+		else if (!playing && !instance.media.paused) instance.media.pause();
+	});
+
+	watch([() => props.src, () => props.partId, () => props.videoId, part], ([src]) => {
+		if (!disposed && video.value) {
+			const resume = playing.value || Boolean(media.value && !media.value.paused);
+			void loadSource(src, resume);
 		}
 	});
 
-	onBeforeUnmount(async () => {
-		if (player.value) {
-			await player.value.destroy();
-			player.value = undefined;
-		}
+	onMounted(() => {
+		void loadSource(props.src, playing.value, !Number.isFinite(currentTime.value) ? 0 : currentTime.value, !playing.value && settings.autoplay);
 	});
+
+	onBeforeUnmount(() => {
+		disposed = true;
+		sourceGeneration++;
+		refreshing?.controller.abort();
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchId++;
+		clearInterval(refreshStatsIntervalId.value);
+		clearTimeout(hideControllerTimeoutId.value);
+		clearTimeout(hideCursorTimeoutId.value);
+		clearTimeout(dblClickTimeoutId.value);
+		clearFullscreenInert();
+		detachMediaListeners();
+		void engineSetup.then(disposeEngine).catch(error => {
+			console.error("Failed to dispose playback engine:", error);
+		});
+	});
+
+	/** 检查手动切换画质是否完成的轮询间隔（毫秒）。 */
+	const QUALITY_SWITCH_POLL_INTERVAL = 100;
+	/** 清空缓冲是异步执行的，在观察到缓冲被清空前至少等待的时间（毫秒），避免误把旧画质的缓冲当成新画质已就绪。 */
+	const QUALITY_SWITCH_CLEAR_GRACE = 500;
+	/** 当前播放位置之后至少需要缓冲的时长（秒）才视为新画质可以播放。 */
+	const QUALITY_SWITCH_READY_AHEAD = 2;
+	/** 等待新画质可播放的最长时间（毫秒），超时后解除加载状态，避免一直卡在等待中。 */
+	const QUALITY_SWITCH_TIMEOUT = 15_000;
+	/** 等待刷新解码器的 `seeked` 事件的最长时间（毫秒）。 */
+	const QUALITY_SWITCH_SEEK_TIMEOUT = 3000;
+
+	/**
+	 * 缓冲区间中是否包含从指定时间开始足够长的连续缓冲？相邻的区间视为连续。
+	 * @param ranges - 播放内核报告的缓冲区间。
+	 * @param time - 当前播放位置（秒）。
+	 * @param duration - 视频总时长（秒）。
+	 * @returns 是否已缓冲足够？
+	 */
+	function hasBufferAhead(ranges: PlaybackRange[], time: number, duration: number) {
+		const target = Math.min(time + QUALITY_SWITCH_READY_AHEAD, duration || Infinity);
+		return continuousBufferedEnd(ranges, time) >= target - 0.1;
+	}
+
+	/**
+	 * 新画质是否已可以在当前播放位置同步播放音频和画面？\
+	 * 分别检查视频轨与音频轨的缓冲，避免只有音频可播时提前结束等待。
+	 * @param element - 媒体对象。
+	 * @param instance - 播放内核实例。
+	 * @returns 是否可以播放？
+	 */
+	function isQualitySwitchReady(element: PlaybackMedia, instance: PlaybackEngine) {
+		if (element.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return false;
+		const { video: videoRanges, audio: audioRanges, total } = instance.getBufferedInfo();
+		const time = element.currentTime, duration = element.duration;
+		return hasBufferAhead(videoRanges.length > 0 ? videoRanges : total, time, duration) &&
+			hasBufferAhead(audioRanges.length > 0 ? audioRanges : total, time, duration);
+	}
+
+	/**
+	 * 原地跳转一次以刷新视频解码器，并等待新画质的画面在当前位置解码完成。\
+	 * 清空缓冲后直接接续播放时，解码器可能仍停留在旧画质的帧上，导致画面卡住而音频继续播放。
+	 * @param element - 媒体对象。
+	 */
+	function flushVideoDecoder(element: PlaybackMedia) {
+		return new Promise<void>(resolve => {
+			let timeoutId: Timeout | undefined = undefined;
+			const done = () => {
+				clearTimeout(timeoutId);
+				element.removeEventListener("seeked", done);
+				resolve();
+			};
+			timeoutId = setTimeout(done, QUALITY_SWITCH_SEEK_TIMEOUT);
+			element.addEventListener("seeked", done);
+			element.currentTime = element.currentTime;
+		});
+	}
+
+	/**
+	 * 轮询新画质的缓冲状态，就绪后刷新解码器并结束等待。
+	 * @param element - 媒体对象。
+	 * @param instance - 播放内核实例。
+	 * @param switchId - 本次切换的序号，用于丢弃已被后续切换取代的检查。
+	 * @param startTime - 本次切换开始的时间戳（毫秒）。
+	 * @param cleared - 是否已观察到旧画质缓冲被清空？
+	 */
+	function pollQualitySwitch(element: PlaybackMedia, instance: PlaybackEngine, switchId: number, startTime: number, cleared: boolean) {
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchIntervalId = setInterval(async () => {
+			const elapsed = Date.now() - startTime;
+			if (elapsed >= QUALITY_SWITCH_TIMEOUT) {
+				finishQualitySwitch();
+				return;
+			}
+			const ready = isQualitySwitchReady(element, instance);
+			if (!ready) cleared = true;
+			if (!ready || !cleared && elapsed < QUALITY_SWITCH_CLEAR_GRACE) return;
+
+			clearInterval(qualitySwitchIntervalId);
+			await flushVideoDecoder(element);
+			if (switchId !== qualitySwitchId || !qualitySwitching.value) return;
+			// 刷新后再确认一次，若期间被拖动到未缓冲位置则继续等待。
+			if (isQualitySwitchReady(element, instance)) finishQualitySwitch();
+			else pollQualitySwitch(element, instance, switchId, startTime, true);
+		}, QUALITY_SWITCH_POLL_INTERVAL);
+	}
+
+	/**
+	 * 结束手动切换画质的等待状态，并按切换前的状态决定是否恢复播放。
+	 */
+	function finishQualitySwitch() {
+		clearInterval(qualitySwitchIntervalId);
+		qualitySwitchIntervalId = undefined;
+		qualitySwitching.value = false;
+		if (!resumeAfterQualitySwitch) {
+			playing.value = false;
+			return;
+		}
+		resumeAfterQualitySwitch = false;
+		if (engine.value) void playMedia(engine.value, sourceGeneration);
+	}
+
+	/**
+	 * 手动切换画质：立即暂停并清空缓冲进入加载等待状态，待当前播放位置的新画质缓冲足够后再恢复播放。\
+	 * 等待期间允许拖动进度条，完成判定始终基于拖动后的播放位置；等待期间的播放请求会被推迟到加载完成后执行。
+	 * @param track - 目标画质轨道。
+	 */
+	function switchQualityManually(track: PlaybackTrack) {
+		const element = media.value, instance = engine.value;
+		if (!element || !instance || track.id === activeTrack.value?.id) return;
+		// 连续切换时第一次切换已暂停视频，需沿用最初的播放状态。
+		resumeAfterQualitySwitch ||= !element.paused;
+		qualitySwitching.value = true;
+		element.pause();
+		instance.selectTrack(track, true);
+		pollQualitySwitch(element, instance, ++qualitySwitchId, Date.now(), false);
+	}
+
+	/**
+	 * 视频开始播放事件；手动切换画质加载期间推迟播放，待新画质就绪后再继续。
+	 */
+	function onPlay() {
+		if (qualitySwitching.value) {
+			resumeAfterQualitySwitch = true;
+			media.value?.pause();
+		}
+		playing.value = true;
+	}
+
+	/**
+	 * 视频恢复播放事件。
+	 */
+	function onPlaying() {
+		waiting.value = false;
+	}
+
+	/**
+	 * 视频暂停事件；手动切换画质加载期间的暂停由切换逻辑发起，不改变用户期望的播放状态。
+	 */
+	function onPause() {
+		if (!qualitySwitching.value && !loadingSource && !refreshing) playing.value = false;
+	}
+
+	let attachedMedia: PlaybackMedia | undefined;
+	let attachedMediaListeners: [string, EventListener, AddEventListenerOptions?][] = [];
+
+	/**
+	 * 移除当前媒体对象上的全部事件监听器。
+	 */
+	function detachMediaListeners() {
+		if (!attachedMedia) return;
+		for (const [type, listener, options] of attachedMediaListeners) attachedMedia.removeEventListener(type, listener, options);
+		attachedMedia = undefined;
+		attachedMediaListeners = [];
+	}
+
+	/**
+	 * 绑定当前媒体对象的事件。软解媒体对象不是 DOM 元素，因此不使用按元素自动重绑定的监听器。
+	 * @param element - 媒体对象。
+	 */
+	function attachMediaListeners(element: PlaybackMedia) {
+		detachMediaListeners();
+		attachedMediaListeners = [
+			["play", onPlay],
+			["play", () => void refreshExpiredSource(false)],
+			["pause", onPause],
+			["playing", onPlaying],
+			["ratechange", onRateChange],
+			["timeupdate", onTimeUpdate],
+			["loadedmetadata", () => duration.value = element.duration],
+			["canplay", onCanPlay],
+			["progress", updateBuffered],
+			["ended", () => ended.value = true],
+			["waiting", () => waiting.value = true],
+		];
+		attachedMedia = element;
+		for (const [type, listener, options] of attachedMediaListeners) element.addEventListener(type, listener, options);
+		if (element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) onCanPlay();
+	}
 
 	const selectedTrack = computed({
 		get: () => activeTrack.value,
 		set: track => {
-			player.value?.selectVariantTrack(track!, true);
-			playerConfig.quality.preferred = track!.height!;
+			if (!track) return;
+			switchQualityManually(track);
+			playerConfig.quality.preferred = track.height!;
 		},
 	});
 
 	watch(autoQuality, autoQuality => {
-		if (!video.value || !player.value) return;
-		player.value.configure({ abr: { enabled: autoQuality } });
+		if (!engine.value) return;
+		engine.value.setAutoQuality(autoQuality);
 		playerConfig.quality.auto = autoQuality;
-	});
+	}, { flush: "sync" });
 
 	watch(showStats, showStats => {
 		if (showStats) {
@@ -382,7 +781,7 @@
 		} else clearInterval(refreshStatsIntervalId.value);
 	});
 
-	const statsPlayer = ref({ manifestType: "", streamBandwidth: 0, estimatedBandwidth: 0, resolution: { width: 0, height: 0 }, frames: { decoded: 0, dropped: 0 } });
+	const statsPlayer = ref({ manifestType: "", streamBandwidth: 0, estimatedBandwidth: 0, resolution: { width: 0, height: 0 }, frames: { decoded: 0, dropped: 0 }, decoderThreads: 0 });
 	const statsVideo = ref({ codec: "", mimeType: "", bitRate: 0, resolution: { width: 0, height: 0 }, frameRate: 0 });
 	const statsAudio = ref({ codec: "", mimeType: "", bitRate: 0, sampleRate: 0 });
 
@@ -390,9 +789,8 @@
 	 * 获取视频详细信息
 	 */
 	function getStats() {
-		if (!player.value || !video.value) return;
-		const stats = player.value?.getStats();
-		if (!stats) return;
+		if (!engine.value || !media.value) return;
+		const stats = engine.value.getStats();
 		const a = activeTrack.value;
 
 		assign(statsVideo.value, {
@@ -411,52 +809,59 @@
 		});
 
 		assign(statsPlayer.value, {
-			manifestType: player.value.getManifestType() ?? "",
-			streamBandwidth: stats.streamBandwidth ?? 0,
-			estimatedBandwidth: stats.estimatedBandwidth ?? 0,
-			resolution: { width: stats.width ?? 0, height: stats.height ?? 0 },
+			manifestType: stats.manifestType,
+			streamBandwidth: stats.streamBandwidth,
+			estimatedBandwidth: stats.estimatedBandwidth,
+			resolution: { width: stats.width, height: stats.height },
 			frames: {
-				decoded: stats.decodedFrames ?? 0,
-				dropped: stats.droppedFrames ?? 0,
+				decoded: stats.decodedFrames,
+				dropped: stats.droppedFrames,
 			},
+			decoderThreads: stats.decoderThreads ?? 0,
 		});
 	}
 
 	/**
 	 * 当视频已经准备好可以播放时执行的事件。
-	 * @param e - 普通事件。
 	 */
-	function onCanPlay(e: Event | { target: EventTarget }) {
-		const video = e.target as HTMLVideoElement;
-		playing.value = !video.paused;
-		duration.value = video.duration;
-		video.preservesPitch = preservesPitch.value;
-		video.volume = volume.value ** 2; // 使用对数音量。
-		video.muted = muted.value;
+	function onCanPlay() {
+		const mediaElement = media.value;
+		if (!mediaElement) return;
+		duration.value = mediaElement.duration;
+		mediaElement.preservesPitch = preservesPitch.value;
+		mediaElement.volume = volume.value ** 2; // 使用对数音量。
+		mediaElement.muted = muted.value;
+		splash.value = false;
 		waiting.value = false;
 		updateBuffered();
 	}
 
 	/**
-	 * 视频时间码变化事件。
-	 * @param e - 普通事件。
+	 * 视频速度变化事件。
 	 */
-	async function onTimeUpdate(e: Event) {
-		const video = e.target as HTMLVideoElement;
-		isTimeUpdating.value = true;
-		currentTime.value = video.currentTime;
-		await nextTick();
-		isTimeUpdating.value = false;
-		ended.value = false;
+	function onRateChange() {
+		const mediaElement = media.value;
+		if (mediaElement && mediaElement.playbackRate !== 0) playbackRate.value = mediaElement.playbackRate;
+	}
+
+	/**
+	 * 视频时间码变化事件。
+	 */
+	function onTimeUpdate() {
+		const mediaElement = media.value;
+		if (!mediaElement) return;
+		lastMediaTime = mediaElement.currentTime;
+		currentTime.value = lastMediaTime;
+		if (ended.value) ended.value = false;
 	}
 
 	/**
 	 * 更新缓冲进度。
 	 */
 	function updateBuffered() {
-		if (!video.value) return;
-		const videoBuffered = video.value.buffered;
-		buffered.value = forMap(videoBuffered.length, index => [videoBuffered.start(index), videoBuffered.end(index)]);
+		if (!media.value) return;
+		const nextBuffered = fromTimeRanges(media.value.buffered);
+		if (!rangesEqual(buffered.value, nextBuffered)) buffered.value = nextBuffered;
 	}
 
 	/**
@@ -530,36 +935,63 @@
 
 	useEventListener("window", "mouseup", () => playerVideoControllerMouseDown.value = false);
 
+	const fullscreenInertElements: HTMLElement[] = [];
+	const fullscreenAncestorTabIndexes: { element: HTMLElement; tabIndex: number; hadAttribute: boolean }[] = [];
+
+	/**
+	 * 将播放器路径外的同级元素设为惰性，阻止全屏时 Tab 键焦点离开播放器。
+	 */
+	function applyFullscreenInert() {
+		clearFullscreenInert();
+		const root = document.getElementById("root");
+		if (!playerVideoMain.value || !root?.contains(playerVideoMain.value)) return;
+		let current: HTMLElement = playerVideoMain.value;
+		while (current !== root) {
+			const parent = current.parentElement;
+			if (!parent) break;
+			// 可滚动的祖先即使子级均为惰性也可能进入 Tab 顺序，因此单独禁用其焦点。
+			if (parent !== root) {
+				fullscreenAncestorTabIndexes.push({ element: parent, tabIndex: parent.tabIndex, hadAttribute: parent.hasAttribute("tabindex") });
+				parent.tabIndex = -1;
+			}
+			for (const sibling of parent.children) {
+				if (!(sibling instanceof HTMLElement) || sibling === current || sibling.inert) continue;
+				sibling.inert = true;
+				fullscreenInertElements.push(sibling);
+			}
+			current = parent;
+		}
+	}
+
+	/**
+	 * 恢复进入全屏时设为惰性的元素。
+	 */
+	function clearFullscreenInert() {
+		for (const element of fullscreenInertElements) element.inert = false;
+		fullscreenInertElements.length = 0;
+		for (const { element, tabIndex, hadAttribute } of fullscreenAncestorTabIndexes)
+			if (hadAttribute) element.tabIndex = tabIndex;
+			else element.removeAttribute("tabindex");
+		fullscreenAncestorTabIndexes.length = 0;
+	}
+
 	/**
 	 * 切换全屏。
 	 * @param isFullBrowser - 是否是网页全屏？
 	 */
 	async function toggleFullscreen(isFullBrowser: boolean = false) {
 		// 触发全屏 API
-		if (fullscreen.value)
+		if (fullscreen.value) {
+			enteredNativeFullscreen = false;
 			await exitFullscreen();
-		else if (!isFullBrowser)
+		} else if (!isFullBrowser) {
 			await enterFullscreen();
+			enteredNativeFullscreen = isNativeFullscreen.value;
+		}
 
 		// 处理 tab 失能问题（不然全屏状态下按 tab 键甚至会聚焦到评论区去）
-		if (playerVideoMain.value)
-			for (const element of document.getElementById("root")?.querySelectorAll("*") ?? []) {
-				if (!(element instanceof HTMLElement) || playerVideoMain.value.contains(element)) continue;
-				if (!fullscreen.value) {
-					if (element.tabIndex === -1) continue;
-					if (!element.getAttribute("tabIndex")) element.dataset.defaultTabIndex = "true";
-					element.dataset.tabIndex = String(element.tabIndex);
-					element.tabIndex = -1;
-				} else {
-					if (element.dataset.tabIndex === undefined) continue;
-					if (!element.dataset.defaultTabIndex)
-						element.tabIndex = parseInt(element.dataset.tabIndex, 10);
-					else
-						element.removeAttribute("tabIndex");
-					delete element.dataset.tabIndex;
-					delete element.dataset.defaultTabIndex;
-				}
-			}
+		if (!fullscreen.value) applyFullscreenInert();
+		else clearFullscreenInert();
 
 		// 启动视图过渡动画
 		startViewTransition(() => {
@@ -567,18 +999,26 @@
 		});
 	}
 
+	// 通过浏览器（如 Esc 键）退出全屏 API 时，同步退出播放器全屏，避免回落到网页全屏。
+	watch(isNativeFullscreen, isNativeFullscreen => {
+		if (!isNativeFullscreen && enteredNativeFullscreen && fullscreen.value)
+			toggleFullscreen();
+	});
+
 	/**
 	 * 给视频截个图。
 	 * @param scale - 截图缩放比率，默认为 1。
 	 * @returns 截图后的图片元素。
 	 */
 	async function getScreenshot(scale: number = 1) {
-		if (!video.value) return;
+		const surface = engine.value?.surface ?? video.value;
+		if (!surface) return;
 
 		const canvas = document.createElement("canvas");
-		canvas.width = video.value.clientWidth * scale;
-		canvas.height = video.value.clientHeight * scale;
-		canvas.getContext("2d")!.drawImage(video.value, 0, 0, canvas.width, canvas.height);
+		canvas.width = surface.clientWidth * scale;
+		canvas.height = surface.clientHeight * scale;
+		const frame = engine.value ? await engine.value.captureFrame() : surface;
+		canvas.getContext("2d")!.drawImage(frame, 0, 0, canvas.width, canvas.height);
 
 		const image = new Image();
 		const blob = await new Promise<Blob>(resolve => canvas.toBlob(resolve as never));
@@ -646,7 +1086,11 @@
 						<tbody>
 							<tr>
 								<td>Core</td>
-								<td>Shaka Player {{ playerVersion }}</td>
+								<td>{{ playerName }} {{ playerVersion }}</td>
+							</tr>
+							<tr v-if="engine?.kind === 'soft'">
+								<td>Decoder Threads</td>
+								<td>{{ statsPlayer.decoderThreads }}</td>
 							</tr>
 							<tr>
 								<td>Manifest Type</td>
@@ -684,31 +1128,36 @@
 				@pointermove="autoHideController"
 			>
 				<video
+					v-show="engine?.kind !== 'soft'"
 					ref="video"
+					class="player"
+					crossorigin="anonymous"
+					:class="videoFilterClass"
+					:style="videoFilterStyle"
+					playsinline
+				></video>
+				<canvas
+					:key="softCanvasKey"
+					v-show="engine?.kind === 'soft'"
+					ref="softCanvas"
 					class="player"
 					:class="videoFilterClass"
 					:style="videoFilterStyle"
-					@play="playing = true"
-					@pause="playing = false"
-					@ratechange="(video!.playbackRate !== 0) && (playbackRate = video!.playbackRate)"
-					@timeupdate="onTimeUpdate"
-					@canplay="onCanPlay"
-					@progress="updateBuffered"
-					@ended="ended = true"
-					@waiting="waiting = true"
-					:autoplay="settings.autoplay"
-					playsinline
-				></video>
+				></canvas>
 				<Contents>
 					<PlayerVideoDanmaku
 						v-model="willSendDanmaku"
 						:comments="initialDanmaku"
-						:media="video"
+						:media="media"
 						:hidden="!showDanmaku"
 						:style="{ opacity: settings.danmaku.opacity }"
 					/>
 					<PlayerVideoSplash v-model="splash" />
-					<div v-if="splash || waiting" class="waiting">
+					<div v-if="playbackError" class="playback-error" @pointerup.stop>
+						<span role="alert">{{ playbackErrorMessage }}</span>
+						<Button @click="retryPlayback">{{ t("retry") }}</Button>
+					</div>
+					<div v-else-if="splash || waiting || qualitySwitching" class="waiting">
 						<ProgressRing />
 					</div>
 					<PlayerVideoAbout v-model="showAboutPlayer" :playing />
@@ -720,7 +1169,6 @@
 				/>
 			</div>
 			<PlayerVideoController
-				:key="tracks.length"
 				v-model:currentTime="currentTime"
 				v-model:playing="playing"
 				v-model:playbackRate="playbackRate"
@@ -738,6 +1186,7 @@
 				:toggleFullscreen
 				:buffered
 				:tracks
+				:transcodingHeights
 				:splash
 				:settings
 				:hidden="hideController"
@@ -752,14 +1201,16 @@
 			<ClientOnly>
 				<LazyPlayerVideoPanel
 					v-model:insertDanmaku="willInsertDanmaku"
+					v-model:part="part"
 					:videoId
 					:currentTime
 					:playing
 					:thumbnail
 					:settings
+					:parts
 				>
 					<template #danmaku>
-						<slot name="danmaku"></slot>
+						<slot name="danmaku" />
 					</template>
 				</LazyPlayerVideoPanel>
 
@@ -799,10 +1250,11 @@
 		pointer-events: auto !important;
 		view-transition-name: player-video-main;
 
-		video {
+		.player {
 			$turned: ":where(:is(.rotate-180, .h-flip.v-flip):not(.rotate-180.h-flip.v-flip))";
 			width: 100cqw;
 			height: 100cqh;
+			object-fit: contain;
 			transition: none;
 
 			&.h-flip:not(.v-flip, .mirror-left, .mirror-right) { scale: -1 1; }
@@ -890,6 +1342,13 @@
 			.waiting {
 				@include flex-center;
 				pointer-events: none;
+			}
+
+			.playback-error {
+				@include flex-center;
+				flex-direction: column;
+				gap: 12px;
+				color: white;
 			}
 		}
 	}

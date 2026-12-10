@@ -202,7 +202,7 @@ pnpm dev:stg
 一个典型的自定义启动命令看起来像：
 ```bash
 # 以下命令等价于 'pnpm dev:local'
-pnpm cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_IMAGES_PROVIDER=cloudflare-stg VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxi dev --host --https --ssl-cert server/server.cer --ssl-key server/server.key
+pnpm cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://customer-o9xrvgnj5fidyfm4.cloudflarestream.com/ nuxi dev --host --https --ssl-cert server/server.cer --ssl-key server/server.key
 ```
 
 启动后，您应该能够在这个地址访问：https://localhost:3000/
@@ -212,18 +212,14 @@ pnpm cross-env VITE_BACKEND_URI=https://localhost:30000 VITE_CLOUDFLARE_IMAGES_P
   设置跨平台的环境变量，确保命令在不同操作系统（如 Windows 和 Linux）下都能正常执行。
 2. `VITE_BACKEND_URI=https://localhost:3000`\
   注入一个名为 `VITE_BACKEND_URI` 的环境变量，其值为 `https://localhost:3000`，即后端 API 的 URI。
-3. `VITE_CLOUDFLARE_IMAGES_PROVIDER=cloudflare-stg`\
-  注入一个名为 `VITE_CLOUDFLARE_IMAGES_PROVIDER` 的环境变量，其值为 `cloudflare-stg`。\
-  这代表您使用名为 `cloudflare-stg` 的 [NuxtImage Custom Provider](https://image.nuxt.com/advanced/custom-provider)。\
-  如需修改 NuxtImage Custom Provider 的配置，请前往根目录中的 `nuxt.config.ts` 中 `image.providers` 部分。
-4. `VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://custom...stream.com/`\
+3. `VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN=https://custom...stream.com/`\
   注入一个名为 `VITE_CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN` 的环境变量，其值为 `https://custom...stream.com/`。\
   该环境变量指定了 Cloudflare Stream 服务的自定义子域名。
-5. `nuxi dev`\
+4. `nuxi dev`\
   启动 Nuxt 的开发服务器。可选参数可以参考[这篇官方文档](https://nuxt.com/docs/api/commands/dev)。
-6. `--host`\
+5. `--host`\
   在 `--host` 后没有指定参数，表示开发服务器监听所有主机。详情请参见下方”在移动端网页测试和预览“章节
-7. `--https --ssl-cert server/server.cer --ssl-key server/server.key`\
+6. `--https --ssl-cert server/server.cer --ssl-key server/server.key`\
   其中，`--https` 表明启动 HTTPS。`--ssl-cert XXX.cer --ssl-key YYY.key` 指定了证书的路径。
 
 

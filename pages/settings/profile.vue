@@ -103,33 +103,6 @@
 	}
 
 	/**
-	 * 修改头像事件，向服务器提交新的图片。
-	 */
-	async function handleSubmitAvatarImage() {
-		try {
-			const blobImageData = newAvatarImageBlob.value;
-			if (blobImageData) {
-				const userAvatarUploadSignedUrlResult = await api.user.getUserAvatarUploadSignedUrl();
-				const userAvatarUploadSignedUrl = userAvatarUploadSignedUrlResult.userAvatarUploadSignedUrl;
-				const userAvatarUploadFilename = userAvatarUploadSignedUrlResult.userAvatarFilename;
-				if (userAvatarUploadSignedUrlResult.success && userAvatarUploadSignedUrl && userAvatarUploadFilename) {
-					const uploadResult = await api.user.uploadUserAvatar(userAvatarUploadFilename, blobImageData, userAvatarUploadSignedUrl);
-					if (uploadResult) {
-						newAvatar.value = userAvatarUploadFilename;
-						clearBlobUrl(); // 释放内存
-					}
-				}
-			} else {
-				useToast(t("toast.something_went_wrong"), "error");
-				console.error("ERROR", "Failed to get cropped image data.");
-			}
-		} catch (error) {
-			useToast(t("toast.avatar_upload_failed"), "error");
-			console.error("ERROR", "Failed to upload avatar.", error);
-		}
-	}
-
-	/**
 	 * 根据 cookie 中的 uid 和 token 来获取用户信息。
 	 *
 	 * 同时具有验证用户 token 的功能。
@@ -164,10 +137,13 @@
 
 			if (newAvatarImageBlob.value)
 				try {
-					await handleSubmitAvatarImage();
+					newAvatar.value = await api.user.uploadUserAvatar(newAvatarImageBlob.value);
+					newAvatarImageBlob.value = undefined;
+					clearBlobUrl();
 				} catch (error) {
 					useToast(t("toast.avatar_upload_failed"), "error");
 					console.error("ERROR", "Failed to upload avatar.", error);
+					return;
 				}
 
 			const updateOrCreateUserInfoRequest: UpdateOrCreateUserInfoRequestDto = {
@@ -183,7 +159,6 @@
 				const updateOrCreateUserInfoResult = await api.user.updateOrCreateUserInfo(updateOrCreateUserInfoRequest);
 				if (updateOrCreateUserInfoResult.success) {
 					await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore, selfUserInfoStore, headerCookie: undefined });
-					newAvatarImageBlob.value = undefined;
 					useToast(t("toast.profile_updated"), "success");
 				} else
 					useToast(t("toast.something_went_wrong"), "error");

@@ -5,10 +5,11 @@
 
 <script setup lang="ts">
 	import Danmaku from "danmaku/dist/esm/danmaku.dom.js";
+	import type { PlaybackMedia } from "helpers/player";
 
 	const props = withDefaults(defineProps<{
 		/** 媒体可以是 `<video>` 或 `<audio>` 元素，如果未提供，会变成实时模式。 */
-		media?: MaybeRef<HTMLMediaElement | undefined>;
+		media?: MaybeRef<PlaybackMedia | undefined>;
 		/** 预设的弹幕数据数组，在媒体模式中使用。在 emit API 中有说明格式。 */
 		comments?: DanmakuComment[];
 		/** 支持 DOM 引擎和 canvas 引擎。canvas 引擎比 DOM 更高效，但相对更耗内存。 */
@@ -30,8 +31,8 @@
 
 	const emitted = defineModel<DanmakuComment[]>();
 	const danmakuContainer = ref<HTMLDivElement>();
-	const danmaku = ref<Danmaku>();
-	const resizeObserver = ref<ResizeObserver>();
+	const danmaku = shallowRef<Danmaku>();
+	const resizeObserver = shallowRef<ResizeObserver>();
 
 	/**
 	 * 初始化弹幕组件。
@@ -43,7 +44,7 @@
 			danmaku.value?.destroy();
 			danmaku.value = new Danmaku({
 				container: danmakuContainer.value,
-				media,
+				media: media as HTMLMediaElement,
 				comments: props.comments,
 				engine: props.engine,
 				speed: props.speed,
@@ -67,7 +68,7 @@
 
 	onBeforeUnmount(() => {
 		danmaku.value?.destroy();
-		danmakuContainer.value && resizeObserver.value?.observe(danmakuContainer.value);
+		resizeObserver.value?.disconnect();
 	});
 
 	watch(() => props.hidden, hidden => {

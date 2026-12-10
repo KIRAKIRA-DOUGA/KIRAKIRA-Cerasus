@@ -21,7 +21,10 @@ type BasicDanmakuDto = {
 /**
  * 发送弹幕的请求的数据
  */
-export type EmitDanmakuRequestDto = BasicDanmakuDto & {};
+export type EmitDanmakuRequestDto = BasicDanmakuDto & {
+	/** 稳定的分 P ID，省略时使用首个公开分 P。 */
+	partId?: string;
+};
 
 /**
  * 发送弹幕的响应的数据
@@ -41,6 +44,8 @@ export type EmitDanmakuResponseDto = {
 export type GetDanmakuByKvidRequestDto = {
 	/** 非空 - KVID 视频 ID */
 	videoId: number;
+	/** 稳定的分 P ID，省略时使用首个公开分 P。 */
+	partId?: string;
 };
 
 /**

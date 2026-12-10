@@ -22,8 +22,8 @@
 	 * @returns 页面对象。
 	 */
 	function getPages(...pages: ([string, string] | number)[]): Page[] {
-		return pages.map(page => (typeof page === "number" ? { name: String(page), link: String(page) } :
-			{ name: page[0], link: page[1] }) as Page);
+		return pages.map(page => typeof page === "number" ? { name: String(page), link: String(page) } :
+			{ name: page[0], link: page[1] });
 	}
 
 	const pages = getPages(
@@ -41,7 +41,7 @@
 		["示例音频", "/audio"],
 		["示例相簿", "/photo"],
 		["搜索", "/search"],
-		["投稿", "/upload"],
+		["投稿", "/contents-management/upload"],
 		["稿件编辑", "/upload/edit"],
 		["个人主页", "/user"],
 		["uid2", "/user/2"],

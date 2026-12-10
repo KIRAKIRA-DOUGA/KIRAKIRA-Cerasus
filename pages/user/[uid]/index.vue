@@ -1,7 +1,5 @@
 <script setup lang="ts">
-	const urlUid = ref();
-	// SSR
-	urlUid.value = currentUserUid();
+	const urlUid = ref<number>(currentUserUid());
 	// CSR
 	const nuxtApp = useNuxtApp();
 	nuxtApp.hook("page:finish", () => {
@@ -76,13 +74,13 @@
 					:image="video.image"
 					:date="new Date(video.uploadDate || 0)"
 					:watchedCount="video.watchedCount"
-					:duration="new Duration(0, video.duration ?? 0)"
+					:duration="durationFromMs(video.duration)"
 				>{{ video.title }}</ThumbVideo>
 			</ThumbGrid>
 		</div>
 
 		<div class="right">
-			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/upload">{{ $t("manage_content") }}</Button>
+			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/contents-management/upload">{{ $t("manage_content") }}</Button>
 
 			<div class="toolbox-card">
 				<div class="user-counts">

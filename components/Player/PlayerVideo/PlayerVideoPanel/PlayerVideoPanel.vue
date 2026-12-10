@@ -10,15 +10,26 @@
 		thumbnail?: string;
 		/** 视频播放器设置。 */
 		settings: PlayerVideoSettings;
+		/** 分 P 列表。 */
+		parts?: VideoPartDto[];
 	}>();
 
 	const insertDanmaku = defineModel<DanmakuListItem[]>("insertDanmaku");
+	/** 当前选中的分 P 序号（从 1 开始）。 */
+	const part = defineModel<number>("part", { default: 1 });
 
-	const showTabBar = ref(false);
+	/** 是否显示播放列表？仅在有多个分 P 时显示。 */
+	const showPlaylist = computed(() => (props.parts?.length ?? 0) > 1);
+	/** 是否显示标签栏？仅在有多个标签页时显示。 */
+	const showTabBar = computed(() => showPlaylist.value);
 	const showSettings = ref(false);
 	const selectedTab = ref("danmaku-list");
 	const selectedSettingsTab = ref("player");
 	const transitionName = ref("page-jump-in");
+
+	watch(showPlaylist, showPlaylist => {
+		if (!showPlaylist && selectedTab.value === "playlist") selectedTab.value = "danmaku-list";
+	});
 
 	const [DefineCountItem, CountItem] = createReusableTemplate<{
 		value: number | string;
@@ -52,9 +63,8 @@
 				<div v-if="showTabBar || showSettings" class="tab-wrapper">
 					<Transition :name="showSettings ? 'page-jump-out' : 'page-jump-in'" mode="out-in">
 						<TabBar v-if="showTabBar && !showSettings" v-model="selectedTab" @movingForTransition="name => transitionName = name">
-							<TabItem id="danmaku-list">{{ $t("danmaku.title", 2) }}</TabItem>
-							<TabItem id="chapters">{{ $t("player.chapter.title", 2) }}</TabItem>
-							<TabItem id="playlist">{{ $t("player.playlist.title", 2) }}</TabItem>
+							<TabItem id="danmaku-list">{{ $t("danmaku.title", 1) }}</TabItem>
+							<TabItem v-if="showPlaylist" id="playlist">{{ $t("player.playlist.title") }}</TabItem>
 						</TabBar>
 						<TabBar v-else-if="showSettings" v-model="selectedSettingsTab" @movingForTransition="name => transitionName = name">
 							<TabItem id="player">{{ $t("player.title") }}</TabItem>
@@ -70,13 +80,11 @@
 				<div v-if="!showSettings" class="pages-wrapper">
 					<Transition :name="transitionName" mode="out-in">
 						<div v-if="selectedTab === 'danmaku-list'" key="danmaku-list">
-							<slot name="danmaku"></slot>
+							<slot name="danmaku" />
 						</div>
 
-						<div v-else-if="selectedTab === 'chapters'" key="chapters">
-						</div>
-
-						<div v-else-if="selectedTab === 'playlist'" key="playlist">
+						<div v-else-if="selectedTab === 'playlist' && showPlaylist" key="playlist">
+							<PlayerVideoPanelPlaylist v-model:part="part" :parts="parts ?? []" />
 						</div>
 					</Transition>
 				</div>

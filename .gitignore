@@ -7,6 +7,7 @@
 # Build dirs
 dist
 .output
+.vercel
 .gen
 .husky/_*
 

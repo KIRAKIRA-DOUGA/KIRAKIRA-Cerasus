@@ -10,7 +10,7 @@
 		general: [
 			{ id: "history", name: t("history"), icon: "history", route: "/history" },
 			{ id: "collections", name: t("collection.title", 2), icon: "star", route: "/collections" },
-			{ id: "upload", name: t("upload.title"), icon: "upload", route: "/upload" },
+			{ id: "upload", name: t("upload.title"), icon: "upload", route: "/contents-management/upload" },
 		],
 		extra: [
 			{ id: "settings", name: t("settings.title"), icon: "settings", route: "/settings" },

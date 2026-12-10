@@ -15,10 +15,13 @@ export const emitDanmaku = async (emitDanmakuRequest: EmitDanmakuRequestDto): Pr
 };
 
 /**
- * 根据 kvid 获取视频弹幕列表
+ * 根据 KVID 和分 P ID 获取弹幕列表
  * @param getDanmakuByKvidRequest - 请求弹幕列表的查询参数
  * @returns 视频的弹幕列表
  */
 export const getDanmakuByKvid = async (getDanmakuByKvidRequest: GetDanmakuByKvidRequestDto): Promise<GetDanmakuByKvidResponseDto> => {
-	return await GET(`${DANMAKU_API_URI}?videoId=${getDanmakuByKvidRequest.videoId}`) as GetDanmakuByKvidResponseDto;
+	const { videoId, partId } = getDanmakuByKvidRequest;
+	const query = new URLSearchParams({ videoId: String(videoId) });
+	if (partId) query.set("partId", partId);
+	return await GET(`${DANMAKU_API_URI}?${query}`) as GetDanmakuByKvidResponseDto;
 };

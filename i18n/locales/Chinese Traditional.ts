@@ -184,6 +184,7 @@ export default {
 			repeat_one: "重複播放",
 			shuffle: "隨機播放",
 		},
+		chapter: {},
 	},
 	danmaku: {
 		title: "彈幕",
@@ -406,7 +407,6 @@ export default {
 		username_requirements: "不可重名。@:user.nickname_requirements",
 		username_requirements_unique: "使用者名稱不可重複。",
 		nickname: "暱稱",
-		username_nickname_requirements: "使用者名稱及暱稱必須為@:user.nickname_requirements",
 		bio: "個性簽名",
 		gender: "性別",
 		memo: "備註",
@@ -503,6 +503,7 @@ export default {
 		clear_profile: "確定要清空你的個人資料嗎？（不會移除頭像，此操作無法復原）",
 		block_user: {},
 		hide_user: {},
+		delete_video: {},
 	},
 	current_time: "現在時間",
 	set_as_default: "設定為預設值",

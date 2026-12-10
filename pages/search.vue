@@ -486,7 +486,7 @@
 						:image="video.image"
 						:date="new Date(video.uploadDate || 0)"
 						:watchedCount="video.watchedCount"
-						:duration="new Duration(0, video.duration ?? 0)"
+						:duration="durationFromMs(video.duration)"
 					>{{ video.title }}</ThumbVideo>
 				</ThumbGrid>
 			</div>

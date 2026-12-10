@@ -29,7 +29,7 @@
 			<div v-if="image" class="image">
 				<NuxtImg
 					:src="image"
-					:provider="environment.cloudflareImageProvider"
+					provider="cos"
 					alt="image"
 					draggable="false"
 					format="avif"
@@ -40,10 +40,10 @@
 			</div>
 			<Icon v-else-if="icon" :name="icon" :filled class="item-icon" />
 			<div class="text">
-				<label class="title"><slot></slot></label>
+				<label class="title"><slot /></label>
 				<label v-if="details || $slots.details" class="details"><slot name="details">{{ details }}</slot></label>
 			</div>
-			<slot name="actions"></slot>
+			<slot name="actions" />
 			<template v-if="trailingIcon">
 				<Icon v-if="!onTrailingIconClick" class="trailing-icon" :name="trailingIcon" />
 				<SoftButton v-else :icon="trailingIcon" :disabled="trailingIconDisabled" class="trailing-icon" @click.stop="onTrailingIconClick" />

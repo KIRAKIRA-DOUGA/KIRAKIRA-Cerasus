@@ -10,59 +10,55 @@
 		title: string;
 		/** 视频 ID。 */
 		videoId: number;
+		/** 上传者 UID */
+		uploaderId: number;
 		/** 标签们。 */
 		tags?: DisplayVideoTag[];
 		/** 封面地址 */
 		cover?: string;
+		/** 后端返回的赞数。 */
+		videoUpvoteCount?: number;
+		/** 后端返回的踩数。 */
+		videoDownvoteCount?: number;
+		/** 当前用户是否已点赞？ */
+		userHasUpvoted?: boolean;
+		/** 当前用户是否已点踩？ */
+		userHasDownvoted?: boolean;
+		/** 是否正在提交投票？ */
+		voting?: boolean;
 	}>(), {
 		tags: () => [], // （？）奇怪的写法
 		cover: undefined,
 	});
+	const emit = defineEmits<{ vote: [action: "like" | "dislike"] }>();
 
 	const { t } = useI18n();
 
 	const selfUserInfoStore = useSelfUserInfoStore();
 	const flyoutTag = ref<FlyoutModel>();
 	const menuMoreAction = ref<FlyoutModel>();
+	const isSelfVideo = computed(() => props.uploaderId === selfUserInfoStore.userInfo.uid);
 
 	const count = reactive({
 		play: 0,
-		like: 0,
-		dislike: 0,
 		save: 0,
 	});
 
 	const interactionState = reactive({
-		like: false,
-		dislike: false,
 		save: false,
 		watchLater: false,
 	});
 
 	/**
-	 * 喜欢。
+	 * 请求提交或撤销投票。
+	 * @param action - 投票操作。
 	 */
-	function like() {
-		if (interactionState.like) {
-			count.like--;
-			interactionState.like = false;
-		} else {
-			count.like++;
-			interactionState.like = true;
+	function vote(action: "like" | "dislike") {
+		if (!selfUserInfoStore.isLoggedIn) {
+			useEvent("app:requestLogin");
+			return;
 		}
-	}
-
-	/**
-	 * 不喜欢。
-	 */
-	function dislike() {
-		if (interactionState.dislike) {
-			count.dislike--;
-			interactionState.dislike = false;
-		} else {
-			count.dislike++;
-			interactionState.dislike = true;
-		}
+		if (!props.voting) emit("vote", action);
 	}
 
 	/**
@@ -105,8 +101,17 @@
 			const IMAGE_MAX_WIDTH = 999999;
 			// @ts-expect-error
 			// WARN: 上游已知问题：provider 类型只支持 ipx 的问题：https://github.com/nuxt/image/issues/2174
-			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: environment.cloudflareImageProvider }), "_blank");
+			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: "cos" }), "_blank");
 		} else useToast(t("toast.something_went_wrong"), "error");
+	}
+
+	/**
+	 * 导航到视频编辑页面。
+	 */
+	function editVideo() {
+		// TODO: 导航守卫
+		if (isSelfVideo.value)
+			navigate(`/contents-management/edit/video/kv${props.videoId}`);
 	}
 
 	/**
@@ -136,12 +141,12 @@
 		<div class="actions">
 			<div class="main">
 				<div>
-					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="like" :active="interactionState.like" />
-					<NumberFlow :value="count.like" />
+					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" :disabled="voting" @click="vote('like')" :active="userHasUpvoted" />
+					<NumberFlow :value="videoUpvoteCount ?? 0" />
 				</div>
 				<div>
-					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="dislike" :active="interactionState.dislike" />
-					<NumberFlow :value="count.dislike" />
+					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" :disabled="voting" @click="vote('dislike')" :active="userHasDownvoted" />
+					<NumberFlow :value="videoDownvoteCount ?? 0" />
 				</div>
 				<div>
 					<SoftButton v-tooltip:bottom="$t('collection.verb')" icon="star" @click="saveToCollection" :active="interactionState.save" />
@@ -162,6 +167,14 @@
 				<SoftButton v-tooltip:bottom="$t('view_cover')" icon="photo" class="pc" @click="downloadCover" />
 				<SoftButton v-tooltip:bottom="$t('download')" icon="download" class="pc" />
 				<SoftButton v-tooltip:bottom="$t('report')" icon="flag" class="pc" @click="report" />
+				<SoftButton
+					v-if="isSelfVideo"
+					:disabled="!isSelfVideo"
+					v-tooltip:bottom="$t('edit_video')"
+					icon="edit"
+					class="pc"
+					@click="editVideo"
+				/>
 
 				<Menu v-model="menuMoreAction">
 					<MenuItem icon="share">{{ $t("share") }}</MenuItem>
@@ -183,7 +196,7 @@
 					<div v-if="tag.originTagName" class="original-tag-name">{{ tag.originTagName }}</div>
 				</div>
 			</Tag>
-			<Tag class="add-tag" @click="e => flyoutTag = [e, 'y']"><Icon name="add" /></Tag>
+			<Tag class="add-tag" @click="(e: MouseEvent) => flyoutTag = [e, 'y']"><Icon name="add" /></Tag>
 		</div>
 		<FlyoutTag v-model="flyoutTag" />
 	</Comp>

@@ -18,7 +18,7 @@
 		appearance?: "default" | "textbox-trailingicon";
 		/** 指定点击后跳转的链接。 */
 		href?: string;
-		/** 是否**强制**高亮图标强调色？默认情况下会根据路由自动添加 router-link-active 类。 */
+		/** 是否高亮图标强调色？不指定时会根据路由自动添加 router-link-active 类；指定为 `true` 时强制高亮；指定为 `false` 时始终不高亮。 */
 		active?: boolean;
 		/** 按钮已禁用？ */
 		disabled?: boolean;
@@ -29,6 +29,7 @@
 		text: undefined,
 		appearance: "default",
 		href: undefined,
+		active: undefined,
 	});
 
 	const emits = defineEmits<{
@@ -52,7 +53,7 @@
 		class: "lite",
 		to: props.href,
 		draggable: false,
-		activable: true,
+		activable: props.active !== false,
 	});
 </script>
 

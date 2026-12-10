@@ -587,6 +587,7 @@ export default defineConfig(
 			"node_modules/*",
 			".nuxt/*",
 			"proto/*",
+			"public/dav1d/**",
 		],
 	},
 );

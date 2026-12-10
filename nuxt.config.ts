@@ -85,6 +85,11 @@ export default defineNuxtConfig({
 	],
 
 	vite: {
+		server: {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+			},
+		},
 		plugins: [
 			docsLoader(),
 			vitePluginScssVariables(),
@@ -171,6 +176,20 @@ export default defineNuxtConfig({
 		],
 	},
 
+	routeRules: {
+		"/_nuxt/**": {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+			},
+		},
+		"/dav1d/**": {
+			headers: {
+				"Cross-Origin-Embedder-Policy": "require-corp",
+				"Cache-Control": "public, max-age=31536000, immutable",
+			},
+		},
+	},
+
 	nitro: {
 		esbuild: {
 			options: {
@@ -183,6 +202,14 @@ export default defineNuxtConfig({
 				changeOrigin: true,
 				cookieDomainRewrite: {
 					"kirafile.com": "localhost",
+				},
+			},
+			"/api/indev/": {
+				target: "https://kiratest-rosales.yatori.cc",
+				changeOrigin: true,
+				cookieDomainRewrite: {
+					"kiratest-rosales.yatori.cc": "localhost",
+					"yatori.cc": "localhost",
 				},
 			},
 		},
@@ -253,24 +280,7 @@ export default defineNuxtConfig({
 	image: {
 		format: ["avif", "webp"], // 只适用于 <NuxtPicture>，对 <NuxtImg> 无效。
 		providers: {
-			cloudflareProd: {
-				name: "cloudflare-prod", // optional value to overrider provider name
-				provider: "./providers/nuxt-image/cloudflare-images.ts", // Path to custom provider
-				options: {
-					// ... provider options
-					baseURL: "https://kirafile.com",
-					accountHash: "Gyz90amG54C4b_dtJiRpYg",
-				},
-			},
-			cloudflareStg: {
-				name: "cloudflare-stg", // optional value to overrider provider name
-				provider: "./providers/nuxt-image/cloudflare-images.ts", // Path to custom provider
-				options: {
-					// ... provider options
-					baseURL: "https://kirakira-image.starcitizen.rip",
-					accountHash: "nLUFLrrgVwzQdEx8eL5BaA",
-				},
-			},
+			cos: { provider: "./providers/nuxt-image/cos.ts" },
 		},
 	},
 
@@ -349,6 +359,7 @@ export default defineNuxtConfig({
 
 	runtimeConfig: {
 		public: {
+			crossOriginIsolation: "enforce",
 			gitBranch: process.env.VERCEL_GIT_COMMIT_REF,
 			gitCommit: process.env.VERCEL_GIT_COMMIT_SHA,
 		},

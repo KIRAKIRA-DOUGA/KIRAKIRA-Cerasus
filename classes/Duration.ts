@@ -111,3 +111,12 @@ export class Duration {
 	 */
 	valueOf() { return this.seconds; }
 }
+
+/**
+ * 将视频接口返回的毫秒时长转换为用于显示的时长对象。
+ * @param ms - 视频时长（毫秒）。
+ * @returns 四舍五入到秒的时长对象。
+ */
+export function durationFromMs(ms?: number): Duration {
+	return new Duration(0, Math.round((ms ?? 0) / 1000));
+}

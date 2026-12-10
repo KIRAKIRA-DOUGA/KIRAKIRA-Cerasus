@@ -46,8 +46,9 @@
 				<div class="cover-wrapper">
 					<NuxtImg
 						v-if="image"
-						:provider="environment.cloudflareImageProvider"
+						provider="cos"
 						:src="image"
+						crossorigin="anonymous"
 						alt="cover"
 						class="cover"
 						:draggable="false"

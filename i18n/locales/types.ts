@@ -16,9 +16,9 @@ type NestLocaleWithDefaultValue<L> = {
 			NestLocaleWithDefaultValue<L[key]> :
 		NestLocaleWithDefaultValue<L[key]>;
 } & UnknownKeyDeclaration;
-type DiscardConstString<L> = {
-	[key in keyof L]: L[key] extends object ? DiscardConstString<L[key]> : string;
+type LocaleTranslation<L> = {
+	[key in keyof L]?: L[key] extends object ? LocaleTranslation<L[key]> : string;
 };
 
 export type LocaleWithDefaultValue = NestLocaleWithDefaultValue<typeof English>;
-export type LocaleIdentifiers = DiscardConstString<typeof English>;
+export type LocaleIdentifiers = LocaleTranslation<typeof English>;

@@ -19,7 +19,7 @@
 		return Number.isFinite(uid) ? `/user/${uid}` : props.to;
 	});
 
-	const provider = computed(() => props.avatar?.startsWith("blob:http") ? undefined : environment.cloudflareImageProvider);
+	const provider = computed(() => props.avatar?.startsWith("blob:http") ? undefined : "cos");
 	const appSettings = useAppSettingsStore();
 </script>
 
@@ -29,6 +29,7 @@
 			v-if="avatar"
 			:provider
 			:src="avatar"
+			:crossorigin="provider === 'cos' ? 'anonymous' : undefined"
 			alt="avatar"
 			draggable="false"
 			format="avif"

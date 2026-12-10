@@ -267,7 +267,7 @@
 					if (userInfo.success && userInfo.result?.avatar) {
 						// @ts-expect-error
 						// WARN: See https://github.com/nuxt/image/issues/2174
-						const src = img(userInfo.result.avatar, {}, { provider: environment.cloudflareImageProvider });
+						const src = img(userInfo.result.avatar, {}, { provider: "cos" });
 						const response = await fetch(src, { priority: "high" });
 						const data = await response.blob();
 						avatarOnLoggingInBlobSrc.value = await fileToBlob(data);
