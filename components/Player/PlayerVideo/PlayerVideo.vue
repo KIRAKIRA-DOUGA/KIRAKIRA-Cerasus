@@ -123,8 +123,9 @@
 	const softCanvas = ref<HTMLCanvasElement>();
 	const media = shallowRef<PlaybackMedia>();
 	const playerVideoMain = ref<HTMLDivElement>();
-	const { exit: exitFullscreen, enter: enterFullscreen } = useFullscreen();
+	const { isFullscreen: isNativeFullscreen, exit: exitFullscreen, enter: enterFullscreen } = useFullscreen();
 	const fullscreen = ref(false); // 是否独占整个浏览器画面？
+	let enteredNativeFullscreen = false; // 是否是通过全屏 API 进入的全屏？
 	const resample = computed({ get: () => !preservesPitch.value, set: value => preservesPitch.value = !value });
 	const menu = ref<MenuModel>();
 	const showDanmaku = ref(true);
@@ -911,10 +912,13 @@
 	 */
 	async function toggleFullscreen(isFullBrowser: boolean = false) {
 		// 触发全屏 API
-		if (fullscreen.value)
+		if (fullscreen.value) {
+			enteredNativeFullscreen = false;
 			await exitFullscreen();
-		else if (!isFullBrowser)
+		} else if (!isFullBrowser) {
 			await enterFullscreen();
+			enteredNativeFullscreen = isNativeFullscreen.value;
+		}
 
 		// 处理 tab 失能问题（不然全屏状态下按 tab 键甚至会聚焦到评论区去）
 		if (!fullscreen.value) applyFullscreenInert();
@@ -925,6 +929,12 @@
 			fullscreen.value = !fullscreen.value;
 		});
 	}
+
+	// 通过浏览器（如 Esc 键）退出全屏 API 时，同步退出播放器全屏，避免回落到网页全屏。
+	watch(isNativeFullscreen, isNativeFullscreen => {
+		if (!isNativeFullscreen && enteredNativeFullscreen && fullscreen.value)
+			toggleFullscreen();
+	});
 
 	/**
 	 * 给视频截个图。
