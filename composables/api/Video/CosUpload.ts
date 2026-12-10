@@ -34,12 +34,12 @@ export async function uploadUserImage(kind: UserImageKind, file: Blob): Promise<
 }
 
 /**
- * 申请视频、封面或账号上传服务凭证。
- * @param kind - 上传目标类型，provider 仅查询当前账号使用的上传服务。
+ * 申请封面上传凭证，或查询当前账号的视频上传服务。
+ * @param kind - 封面上传或视频上传服务查询。
  * @param assetId - 续传或续期时使用的素材标识。
  * @returns 后端分配的上传目标与临时凭证。
  */
-export async function getUploadTarget(kind: "cover" | "video" | "provider", assetId?: string): Promise<VideoAssetUploadResponseDto> {
+export async function getUploadTarget(kind: "cover" | "provider", assetId?: string): Promise<VideoAssetUploadResponseDto> {
 	const result = await $fetch<VideoAssetUploadResponseDto>(`${environment.backendUri}video/asset/upload`, {
 		method: "POST",
 		credentials: "include",

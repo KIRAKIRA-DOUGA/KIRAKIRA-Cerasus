@@ -434,15 +434,13 @@ export type VideoAssetUploadResponseDto = {
 	success: boolean;
 	/** 上传协议标识，视频分片为 r2，COS 图片为 cos。 */
 	provider?: "r2" | "cos";
-	/** 视频原片实际使用的对象存储。 */
-	storageProvider?: "r2" | "cos";
 	/** 失败原因 */
 	message?: string;
 	/** 投稿或续期时使用的素材标识 */
 	assetId?: string;
 	/** 续传时发现源文件已完成上传 */
 	uploaded?: boolean;
-	/** 已确认的 COS 对象版本 ID，仅封面使用 */
+	/** 已确认的 COS 对象版本 ID，仅图片使用 */
 	versionId?: string;
 	/** R2 上传代次 */
 	uploadId?: string;
@@ -454,15 +452,15 @@ export type VideoAssetUploadResponseDto = {
 	etag?: string;
 	/** R2 原片对象大小 */
 	size?: number;
-	/** COS 地域，仅封面使用 */
+	/** COS 地域，仅图片使用 */
 	region?: string;
-	/** COS 桶名，仅封面使用 */
+	/** COS 桶名，仅图片使用 */
 	bucket?: string;
 	/** 允许写入的唯一对象 */
 	key?: string;
 	/** 封面的公开 JPEG 地址 */
 	image?: string;
-	/** COS SDK 临时凭证，有效时间以秒为单位，仅封面使用 */
+	/** COS SDK 临时凭证，有效时间以秒为单位，仅图片使用 */
 	authorization?: {
 		TmpSecretId: string;
 		TmpSecretKey: string;
