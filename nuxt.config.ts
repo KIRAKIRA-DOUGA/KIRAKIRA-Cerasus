@@ -179,11 +179,9 @@ export default defineNuxtConfig({
 		},
 		devProxy: {
 			"/api/staging/": {
-				target: "https://stg-rosales.kirafile.com",
+				target: "https://stg-rainyun-rosales.kirafile.com",
 				changeOrigin: true,
-				cookieDomainRewrite: {
-					"kirafile.com": "localhost",
-				},
+				cookieDomainRewrite: "localhost",
 			},
 		},
 	},
