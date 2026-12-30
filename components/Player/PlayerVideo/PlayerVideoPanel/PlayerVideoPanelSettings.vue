@@ -3,7 +3,7 @@
 		/** 视频是否正在播放？ */
 		playing?: boolean;
 		/** 视频封面地址。 */
-		thumbnail: string;
+		thumbnail?: string;
 		/** 视频播放器设置。 */
 		settings: PlayerVideoSettings;
 	}>();
@@ -113,8 +113,8 @@
 										<NuxtImg
 											class="filter-card"
 											:class="new VariableName(filter).kebab"
-											:provider="environment.cloudflareImageProvider"
-											:src="thumbnail"
+											:provider="thumbnail ? environment.cloudflareImageProvider : undefined"
+											:src="thumbnail || '/static/images/thumbnail.png'"
 											:alt="`preview-${$t(`player.filter.${new VariableName(filter).snake}`)}`"
 											:draggable="false"
 											format="avif"

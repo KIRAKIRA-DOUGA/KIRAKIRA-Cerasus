@@ -16,7 +16,7 @@
 		/** 视频标题。 */
 		title: string;
 		/** 视频封面地址。 */
-		thumbnail: string;
+		thumbnail?: string;
 	}>();
 
 	const { t } = useI18n();

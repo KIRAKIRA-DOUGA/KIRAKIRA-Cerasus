@@ -140,6 +140,7 @@ export default defineNuxtConfig({
 		},
 		build: {
 			target: "esnext",
+			cssMinify: "esbuild", // 禁用默认的 Lightning CSS 压缩代码，它处理 CSS 能力的问题比 ESBuild 更多。
 		},
 		worker: {
 			format: "es",
@@ -178,11 +179,9 @@ export default defineNuxtConfig({
 		},
 		devProxy: {
 			"/api/staging/": {
-				target: "https://stg-rosales.kirafile.com",
+				target: "https://stg-rainyun-rosales.kirafile.com",
 				changeOrigin: true,
-				cookieDomainRewrite: {
-					"kirafile.com": "localhost",
-				},
+				cookieDomainRewrite: "localhost",
 			},
 		},
 	},

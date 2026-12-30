@@ -7,7 +7,7 @@
 		/** 视频是否正在播放？ */
 		playing: boolean;
 		/** 视频封面地址。 */
-		thumbnail: string;
+		thumbnail?: string;
 		/** 视频播放器设置。 */
 		settings: PlayerVideoSettings;
 	}>();
