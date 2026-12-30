@@ -6,6 +6,11 @@
 - 查询、展示其他用户或与其交互时，使用公开的 UID。普通用户只能收到自己的用户 UUID，包括响应中的嵌套字段。错误消息、公开 URL 和文件名中不得包含用户 UUID。用于数据库关联的用户 UUID 仅在服务端使用。角色、分组等资源的 UUID 与用户 UUID 分开处理。
 - 管理员对用户账号执行高风险操作时，须在请求体中同时提交经确认属于同一目标账号的公开 `uid` 和私有 `uuid`，并单独验证管理员身份。有相应权限的管理员在审核、编辑或清空用户资料时，通过 `/user/adminGetUserInfo` 获取目标账号标识（列表中的 UUID 字段为 `result[].UUID`）。修改角色、封禁或解封时，通过 `/rbac/adminGetUserRolesByUid` 获取目标账号标识。
 
+## 同步后端 DTO
+
+- 每当 KIRAKIRA-Rosales 的 PR 合入 `develop` 或 `production`，以合并提交中的 `src/controller/*ControllerDto.ts` 及其引用类型为准，在 Cerasus 的同名分支同步 `composables/api/` 下的请求和响应 DTO。发布到 `production` 时须独立核对。
+- 开发时可在配套 PR 中提前同步，后端合并后再核对最终结果。检查字段的增删、改名、类型、可选性和嵌套结构，保留前端的导入路径和文件格式。同步更新调用处，验证受影响的流程，并记录对应的 PR 或提交及尚未同步的差异。无需改动时也要说明核对结果。
+
 ## 项目结构
 
 KIRAKIRA Cerasus 是一个基于 Nuxt 和 Vue 前端项目，源代码位于仓库根目录。

@@ -55,7 +55,7 @@ export type UnfollowingUploaderResponseDto = {
 /**
  * 动态分组
  */
-type FeedGroup = {
+export type FeedGroup = {
 	/** 动态分组的 UUID - 非空 */
 	feedGroupUuid: string;
 	/** 动态分组的名称 - 非空 */
@@ -286,4 +286,73 @@ export type GetFeedContentResponseDto = {
 		/** 内容 */
 		content: ThumbVideoResponseDto["videos"];
 	};
+};
+
+/**
+ * 获取用户关注数和粉丝数的请求载荷
+ */
+export type GetFollowStatsRequestDto = {
+	/** 目标用户的 UID */
+	targetUid: number;
+};
+
+/**
+ * 获取用户关注数和粉丝数的请求响应
+ */
+export type GetFollowStatsResponseDto = {
+	/** 执行结果 */
+	success: boolean;
+	/** 附加的文本消息 */
+	message?: string;
+	/** 关注数 */
+	followingCount?: number;
+	/** 粉丝数 */
+	followerCount?: number;
+};
+
+/**
+ * 用户信息（用于关注/粉丝列表）
+ */
+export type UserInfoForFollowList = {
+	/** 用户 UID */
+	uid: number;
+	/** 用户名 */
+	username?: string;
+	/** 用户昵称 */
+	userNickname?: string;
+	/** 用户头像 */
+	avatar?: string;
+	/** 关注时间（仅用于关注列表） */
+	followingCreateTime?: number;
+	/** 是否已关注该用户（仅用于粉丝列表，表示当前查看者是否关注了该粉丝） */
+	isFollowing?: boolean;
+};
+
+/**
+ * 获取用户关注或粉丝列表的请求载荷
+ */
+export type GetFollowListRequestDto = {
+	/** 目标用户的 UID */
+	targetUid: number;
+	/** 分页查询 */
+	pagination: {
+		/** 当前在第几页 */
+		page: number;
+		/** 一页显示多少条 */
+		pageSize: number;
+	};
+};
+
+/**
+ * 获取用户关注或粉丝列表的请求响应
+ */
+export type GetFollowListResponseDto = {
+	/** 执行结果 */
+	success: boolean;
+	/** 附加的文本消息 */
+	message?: string;
+	/** 总数 */
+	totalCount?: number;
+	/** 结果列表 */
+	result?: UserInfoForFollowList[];
 };
