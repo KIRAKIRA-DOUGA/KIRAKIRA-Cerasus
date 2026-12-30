@@ -94,10 +94,7 @@
 				<CreationCommentsItem
 					v-for="comment in comments"
 					:key="comment.commentRoute"
-					v-model:upvote="comment.upvoteCount"
-					v-model:downvote="comment.downvoteCount"
-					v-model:isUpvoted="comment.isUpvote"
-					v-model:isDownvoted="comment.isDownvote"
+					:initialVote="comment"
 					v-model:pinned="pinned"
 					:videoId
 					:uid="comment.uid"
@@ -108,7 +105,6 @@
 					:username="comment.userInfo?.username"
 					:avatar="comment.userInfo?.avatar"
 					:date="new Date(comment.editDateTime)"
-					:upvote_score="comment.upvoteCount"
 				>
 					<!-- eslint-disable-next-line vue/no-v-html -->
 					<!-- <div v-html="comment.text"></div> -->

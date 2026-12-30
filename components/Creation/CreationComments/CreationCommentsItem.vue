@@ -1,4 +1,6 @@
 <script setup lang="ts">
+	import type { InitialVote } from "composables/vote";
+
 	const props = withDefaults(defineProps<{
 		/** 评论所在的视频的 ID */
 		videoId: number;
@@ -20,6 +22,8 @@
 		isSelf: boolean;
 		/** 评论的业务唯一标识 */
 		commentRoute: string;
+		/** 加载评论时的赞踩状态。 */
+		initialVote: InitialVote;
 	}>(), {
 		avatar: undefined,
 		username: "匿名",
@@ -30,158 +34,30 @@
 
 	const { t } = useI18n();
 
-	/** 为该评论加分的值。 */
-	const upvote = defineModel("upvote", { default: 0 });
-	/** 是否已点击加分？ */
-	const isUpvoted = defineModel("isUpvoted", { default: false });
-	/** 为该评论减分的值。 */
-	const downvote = defineModel("downvote", { default: 0 });
-	/** 是否已点击减分？ */
-	const isDownvoted = defineModel("isDownvoted", { default: false });
 	const menu = ref<FlyoutModel>();
 	/** 是否已置顶？ */
 	const pinned = defineModel("pinned", { default: false });
 	const unpinnedCaption = computed(() => pinned.value ? "unpin" : "pin");
 
-	const voteLock = ref(false);
-
 	const userSelfInfoStore = useSelfUserInfoStore();
 	const isAdmin = computed(() => userSelfInfoStore.userInfo.roles?.includes("administrator")); // 用户是否是管理员
 
-	/**
-	 * 点击加分、减分按钮事件。
-	 * @param button - 点击的按钮是加分还是减分。
-	 * @param [_noNestingDolls] - 禁止套娃，防止递归调用。
-	 */
-	function onClickVotes(button: "upvote" | "downvote", _noNestingDolls: boolean = false) {
-		// const states = { upvote, isUpvoted, downvote, isDownvoted };
-		// const value = states[button], clicked = states[`${button}Clicked`]; // 面向字符串编程。
-		// const another = button === "like" ? "dislike" : "like";
-		// const isActive = clicked.value = !clicked.value, gain = isActive ? 1 : -1;
-		// value.value += gain;
-		// if (isActive && states[`${another}Clicked`].value && !noNestingDolls) onClickUpvote(another, true);
+	const pendingVotes = inject(pendingCommentVotesKey);
+	const vote: ReturnType<typeof useVote> = pendingVotes?.get(props.commentRoute) ?? useVote(props.initialVote, async (direction, active) => {
+		const { videoId, commentRoute } = props;
+		if (!commentRoute || !Number.isSafeInteger(videoId) || videoId < 1)
+			throw new Error("评论路由或视频 ID 无效");
 
-		const commentRoute = props.commentRoute;
-		const videoId = props.videoId; // 视频 ID
-
-		if (!commentRoute || !Number.isSafeInteger(videoId) || videoId < 1) { // 非空验证
-			useToast(t("toast.something_went_wrong"), "error");
-			return;
+		const request = { videoId, commentRoute };
+		pendingVotes?.set(commentRoute, vote);
+		try {
+			if (direction === "upvote")
+				return await (active ? api.videoComment.emitVideoCommentUpvote(request) : api.videoComment.cancelVideoCommentUpvote(request));
+			return await (active ? api.videoComment.emitVideoCommentDownvote(request) : api.videoComment.cancelVideoCommentDownvote(request));
+		} finally {
+			pendingVotes?.delete(commentRoute);
 		}
-
-		if (voteLock.value) { // 如果请求的“悲观锁”处于锁定状态，则弹出错误提示并停止
-			useToast(t("toast.too_many_requests"), "error");
-			return;
-		}
-
-		if (!userSelfInfoStore.isLoggedIn) { // 如果用户未登录，则不允许加分/减分
-			useEvent("app:requestLogin");
-			return;
-		}
-
-		if (button === "upvote") // 判断是加分还是减分
-			if (isUpvoted.value) // 如果被加分的视频评论此前已经被加分，则取消加分，否则加分
-				// 取消加分
-				cancelVideoCommentUpvote(commentRoute, videoId);
-			else
-				// 加分
-				emitVideoCommentUpvote(commentRoute, videoId);
-		else
-			if (isDownvoted.value) // 如果被减分的视频评论此前已经被减分，则取消减分，否则减分
-				// 取消减分
-				cancelVideoCommentDownvote(commentRoute, videoId);
-			else
-				// 减分
-				emitVideoCommentDownvote(commentRoute, videoId);
-	}
-
-	/**
-	 * 视频评论加分
-	 * @param commentRoute - 评论的业务唯一标识
-	 * @param videoId - 视频 ID
-	 */
-	function emitVideoCommentUpvote(commentRoute: string, videoId: number) {
-		voteLock.value = true; // 请求锁：锁定
-		const emitVideoCommentUpvoteRequest: EmitVideoCommentUpvoteRequestDto = { commentRoute, videoId };
-		api.videoComment.emitVideoCommentUpvote(emitVideoCommentUpvoteRequest).catch(error => {
-			voteLock.value = false; // 请求锁：释放
-			useToast(t("toast.something_went_wrong"), "error");
-			console.error("ERROR", "Failed to upvote:", error);
-		}).finally(() => {
-			voteLock.value = false; // 请求锁：释放
-		});
-
-		isUpvoted.value = true; // 设置加分图标高亮
-		upvote.value++; // 加分数增加
-		if (isDownvoted.value) { // 如果用户在加分操作前，已经有减分，则取消减分的高亮，并减少减分数量
-			isDownvoted.value = false;
-			downvote.value--;
-		}
-	}
-
-	/**
-	 * 取消视频评论加分
-	 * @param commentRoute - 评论的业务唯一标识
-	 * @param videoId - 视频 ID
-	 */
-	function cancelVideoCommentUpvote(commentRoute: string, videoId: number) {
-		voteLock.value = true; // 请求锁：锁定
-		const cancelVideoCommentUpvoteRequest: CancelVideoCommentUpvoteRequestDto = { commentRoute, videoId };
-		api.videoComment.cancelVideoCommentUpvote(cancelVideoCommentUpvoteRequest).catch(error => {
-			voteLock.value = false; // 请求锁：释放
-			useToast(t("toast.something_went_wrong"), "error");
-			console.error("ERROR", "Failed to undo upvote:", error);
-		}).finally(() => {
-			voteLock.value = false; // 请求锁：释放
-		});
-
-		isUpvoted.value = false; // 取消加分图标高亮
-		upvote.value--; // 加分数减少
-	}
-
-	/**
-	 * 视频评论减分
-	 * @param commentRoute - 评论的业务唯一标识
-	 * @param videoId - 视频 ID
-	 */
-	function emitVideoCommentDownvote(commentRoute: string, videoId: number) {
-		voteLock.value = true; // 请求锁：锁定
-		const emitVideoCommentDownvoteRequest: EmitVideoCommentDownvoteRequestDto = { commentRoute, videoId };
-		api.videoComment.emitVideoCommentDownvote(emitVideoCommentDownvoteRequest).catch(error => {
-			voteLock.value = false; // 请求锁：释放
-			useToast(t("toast.something_went_wrong"), "error");
-			console.error("ERROR", "Failed to downvote:", error);
-		}).finally(() => {
-			voteLock.value = false; // 请求锁：释放
-		});
-
-		isDownvoted.value = true; // 设置减分图标高亮
-		downvote.value++; // 减分数增加
-		if (isUpvoted.value) { // 如果用户在减分操作前，已经有加分，则取消加分的高亮，并减少加分数量
-			upvote.value--;
-			isUpvoted.value = false;
-		}
-	}
-
-	/**
-	 * 取消视频评论减分
-	 * @param commentRoute - 评论的业务唯一标识
-	 * @param videoId - 视频 ID
-	 */
-	function cancelVideoCommentDownvote(commentRoute: string, videoId: number) {
-		voteLock.value = true; // 请求锁：锁定
-		const cancelVideoCommentDownvoteRequest: CancelVideoCommentDownvoteRequestDto = { commentRoute, videoId };
-		api.videoComment.cancelVideoCommentDownvote(cancelVideoCommentDownvoteRequest).catch(error => {
-			voteLock.value = false; // 请求锁：释放
-			useToast(t("toast.something_went_wrong"), "error");
-			console.error("ERROR", "Failed to undo downvote:", error);
-		}).finally(() => {
-			voteLock.value = false; // 请求锁：释放
-		});
-
-		isDownvoted.value = false; // 取消减分图标高亮
-		downvote.value--; // 减分数减少
-	}
+	});
 
 	/**
 	 * 删除自己的评论
@@ -241,9 +117,9 @@
 
 			<template #footerLeft>
 				<div class="votes">
-					<SoftButton v-tooltip:bottom="$t('upvote')" icon="arrow_up" :active="isUpvoted" @click="onClickVotes('upvote')" />
-					<NumberFlow :value="upvote - downvote" />
-					<SoftButton v-tooltip:bottom="$t('downvote')" icon="arrow_down" :active="isDownvoted" @click="onClickVotes('downvote')" />
+					<SoftButton v-tooltip:bottom="$t('upvote')" icon="arrow_up" :active="vote.selected === 'upvote'" @click="vote.toggle('upvote')" />
+					<NumberFlow :value="vote.upvotes - vote.downvotes" />
+					<SoftButton v-tooltip:bottom="$t('downvote')" icon="arrow_down" :active="vote.selected === 'downvote'" @click="vote.toggle('downvote')" />
 				</div>
 			</template>
 
