@@ -45,7 +45,8 @@ export const getVideoByKvid = async (getVideoByKvidRequest: GetVideoByKvidReques
 	if (getVideoByKvidRequest && getVideoByKvidRequest.videoId) {
 		// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
 		// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-		const result = await $fetch<GetVideoByKvidResponseDto>(`${VIDEO_API_URI}?videoId=${getVideoByKvidRequest.videoId}`, { headers: headerCookie, credentials: "include" });
+		const previewQuery = getVideoByKvidRequest.preview ? "&preview=true" : "";
+		const result = await $fetch<GetVideoByKvidResponseDto>(`${VIDEO_API_URI}?videoId=${getVideoByKvidRequest.videoId}${previewQuery}`, { headers: headerCookie, credentials: "include" });
 		if (result)
 			return result;
 		else

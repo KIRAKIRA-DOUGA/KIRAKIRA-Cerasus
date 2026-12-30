@@ -8,7 +8,7 @@
 
 	const showDeleteVideoAlert = ref(false);
 	const isOpeningDeleteVideoAlert = ref(false);
-	const deletedVideoId = ref();
+	const deletedVideoId = ref<string | number>();
 	const deleteVideoInfo = ref<GetVideoByKvidResponseDto["video"]>();
 	const isDeletingVideo = ref(false);
 
@@ -27,7 +27,7 @@
 	 * 开启删除视频的警告框
 	 */
 	async function openDeleteVideoAlert() {
-		const videoId = parseInt(deletedVideoId.value, 10);
+		const videoId = parseInt(String(deletedVideoId.value), 10);
 		if (deletedVideoId.value === null || deletedVideoId.value === undefined || videoId < 0) {
 			useToast("未正确输入视频 ID", "error", 5000);
 			return;
@@ -35,6 +35,7 @@
 		isOpeningDeleteVideoAlert.value = true;
 		const getVideoByKvidRequest: GetVideoByKvidRequestDto = {
 			videoId,
+			preview: true,
 		};
 		const deleteVideoInfoResult = await api.video.getVideoByKvid(getVideoByKvidRequest);
 		if (deleteVideoInfoResult.success && deleteVideoInfoResult.video) {
@@ -49,7 +50,7 @@
 	 * 删除一个视频
 	 */
 	async function deleteVideo() {
-		const videoId = parseInt(deletedVideoId.value, 10);
+		const videoId = parseInt(String(deletedVideoId.value), 10);
 		if (deletedVideoId.value === null || deletedVideoId.value === undefined || videoId < 0) {
 			useToast("未正确输入视频 ID", "error", 5000);
 			return;
@@ -82,6 +83,7 @@
 		isOpeningDeletePendingVideoAlert.value = true;
 		const getVideoByKvidRequest: GetVideoByKvidRequestDto = {
 			videoId,
+			preview: true,
 		};
 		const deletePendingVideoInfoResult = await api.video.getVideoByKvid(getVideoByKvidRequest);
 		if (deletePendingVideoInfoResult.success && deletePendingVideoInfoResult.video) {
