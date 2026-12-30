@@ -90,7 +90,7 @@
 				innerHTML: JSON.stringify({
 					prerender: [{
 						source: "document",
-						// 预渲染视频页会提前写入浏览历史并增加播放量。
+						// 预渲染视频页会提前写入浏览历史并增加播放量，故屏蔽
 						where: { not: { href_matches: "/video/kv*" } },
 						eagerness: "moderate",
 					}],
