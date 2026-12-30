@@ -1,4 +1,4 @@
-import { VideoTag } from "./VideoTagControllerDto.js";
+import type { VideoTag } from "../VideoTag/VideoTagControllerDto";
 
 /**
  * 单个视频分 P 数据参数
@@ -22,8 +22,6 @@ export type UploadVideoRequestDto = {
 	title: string;
 	/** 封面图链接 */
 	image: string;
-	/** 创作者 UID */
-	uploaderId: number;
 	/** 视频时长，单位 ms */
 	duration: number;
 	/** 视频描述 */
@@ -40,8 +38,8 @@ export type UploadVideoRequestDto = {
 	pushToFeed: boolean;
 	/** 声明为原创 */
 	ensureOriginal: boolean;
-	/** 视频 TAG */
-	videoTagList: VideoTag[];
+	/** 按显示顺序提交标签，上传接口只取 tagId */
+	videoTagList: Pick<VideoTag, "tagId">[];
 };
 
 /**
@@ -156,8 +154,6 @@ export type GetVideoByKvidResponseDto = {
 		watchedCount?: number;
 		/** 视频作者 ID */
 		uploader?: string;
-		/** 创作者 UUID */
-		uploaderUUID?: string;
 		/** 创作者 UID */
 		uploaderId?: number;
 		/** 视频作者信息 */
@@ -172,6 +168,14 @@ export type GetVideoByKvidResponseDto = {
 		copyright: string;
 		/** 视频 TAG */
 		videoTagList: VideoTag[];
+		/** 视频点赞数 */
+		videoUpvoteCount: number;
+		/** 视频点踩数 */
+		videoDownvoteCount: number;
+		/** 当前用户是否点赞 */
+		userHasUpvoted: boolean;
+		/** 当前用户是否点踩 */
+		userHasDownvoted: boolean;
 	};
 } & BlockState;
 

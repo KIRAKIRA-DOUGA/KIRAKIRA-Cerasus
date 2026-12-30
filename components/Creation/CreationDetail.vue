@@ -8,8 +8,8 @@
 		copyright: Copyright;
 		/** 标题。 */
 		title: string;
-		/** 视频 ID。 */
-		videoId: number;
+		/** 视频赞踩状态和操作。 */
+		vote: ReturnType<typeof useVote>;
 		/** 标签们。 */
 		tags?: DisplayVideoTag[];
 		/** 封面地址 */
@@ -27,43 +27,13 @@
 
 	const count = reactive({
 		play: 0,
-		like: 0,
-		dislike: 0,
 		save: 0,
 	});
 
 	const interactionState = reactive({
-		like: false,
-		dislike: false,
 		save: false,
 		watchLater: false,
 	});
-
-	/**
-	 * 喜欢。
-	 */
-	function like() {
-		if (interactionState.like) {
-			count.like--;
-			interactionState.like = false;
-		} else {
-			count.like++;
-			interactionState.like = true;
-		}
-	}
-
-	/**
-	 * 不喜欢。
-	 */
-	function dislike() {
-		if (interactionState.dislike) {
-			count.dislike--;
-			interactionState.dislike = false;
-		} else {
-			count.dislike++;
-			interactionState.dislike = true;
-		}
-	}
 
 	/**
 	 * 收藏。
@@ -136,12 +106,12 @@
 		<div class="actions">
 			<div class="main">
 				<div>
-					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="like" :active="interactionState.like" />
-					<NumberFlow :value="count.like" />
+					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="vote.toggle('upvote')" :active="vote.selected === 'upvote'" />
+					<NumberFlow :value="vote.upvotes" />
 				</div>
 				<div>
-					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="dislike" :active="interactionState.dislike" />
-					<NumberFlow :value="count.dislike" />
+					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="vote.toggle('downvote')" :active="vote.selected === 'downvote'" />
+					<NumberFlow :value="vote.downvotes" />
 				</div>
 				<div>
 					<SoftButton v-tooltip:bottom="$t('collection.verb')" icon="star" @click="saveToCollection" :active="interactionState.save" />

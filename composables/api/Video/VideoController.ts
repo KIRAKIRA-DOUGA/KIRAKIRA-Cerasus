@@ -1,9 +1,23 @@
 import * as tus from "tus-js-client";
 import { DELETE, GET, POST, uploadFile2CloudflareImages } from "../Common";
 import type { ApprovePendingReviewVideoRequestDto, ApprovePendingReviewVideoResponseDto, CheckVideoExistRequestDto, CheckVideoExistResponseDto, DeleteVideoRequestDto, DeleteVideoResponseDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, GetVideoCoverUploadSignedUrlResponseDto, PendingReviewVideoResponseDto, SearchVideoByVideoTagIdRequestDto, SearchVideoByVideoTagIdResponseDto, ThumbVideoResponseDto, UploadVideoRequestDto, UploadVideoResponseDto } from "./VideoControllerDto";
+import type { VideoDownvoteResponseDto, VideoUpvoteResponseDto, VideoVoteRequestDto } from "./VideoVoteControllerDto";
 
 const BACK_END_URI = environment.backendUri;
 const VIDEO_API_URI = `${BACK_END_URI}video`;
+
+/**
+ * 设置或取消当前用户对视频的赞踩。
+ * @param request - 包含视频 ID 的请求。
+ * @param direction - 点赞或点踩的方向。
+ * @param active - 是否选中该方向？
+ * @returns 赞踩结果和该方向的最新数量。
+ */
+export const setVideoVote = async (request: VideoVoteRequestDto, direction: "upvote" | "downvote", active: boolean): Promise<VideoUpvoteResponseDto | VideoDownvoteResponseDto> => {
+	const url = `${VIDEO_API_URI}/${direction}`;
+	const result = active ? await POST(url, request, { credentials: "include" }) : await DELETE(`${url}/cancel`, request, { credentials: "include" });
+	return result as VideoUpvoteResponseDto | VideoDownvoteResponseDto;
+};
 
 /**
  * 获取主页中显示的视频
@@ -254,12 +268,12 @@ export async function commitVideo(uploadVideoRequest: UploadVideoRequestDto): Pr
 }
 
 /**
- * 删除一个视频
+ * 管理员删除一个已公开的视频
  * @param deleteVideoRequest - 删除一个视频的请求载荷
  * @returns 删除一个视频的请求响应
  */
 export async function deleteVideo(deleteVideoRequest: DeleteVideoRequestDto): Promise<DeleteVideoResponseDto> {
-	return await DELETE(`${VIDEO_API_URI}/delete`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
+	return await DELETE(`${VIDEO_API_URI}/adminDeleteVideo`, deleteVideoRequest, { credentials: "include" }) as DeleteVideoResponseDto;
 }
 
 /**
