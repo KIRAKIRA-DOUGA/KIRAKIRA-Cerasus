@@ -1,5 +1,3 @@
-import type { VideoTag } from "../VideoTag/VideoTagControllerDto";
-
 /**
  * 单个视频分 P 数据参数
  */
@@ -10,6 +8,26 @@ export type VideoPartDto = {
 	videoPartTitle: string;
 	/** 视频直链 */
 	link: string;
+};
+
+/** 视频标签及其多语言名称。 */
+type VideoTag = {
+	/** 标签 ID */
+	tagId: number;
+	/** 各语言的标签名称 */
+	tagNameList: {
+		/** 语言标识 */
+		lang: string;
+		/** 该语言下的名称 */
+		tagName: {
+			/** 标签名称 */
+			name: string;
+			/** 是否为该语言的默认名称？ */
+			isDefault: boolean;
+			/** 是否为标签原名？ */
+			isOriginalTagName: boolean;
+		}[];
+	}[];
 };
 
 /**

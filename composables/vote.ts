@@ -1,6 +1,5 @@
 import type { InjectionKey } from "vue";
-
-type VoteDirection = "upvote" | "downvote";
+import type { VoteDirection, VoteResponseDto } from "./api/Video/VideoVoteControllerDto";
 
 export interface InitialVote {
 	upvoteCount: number;
@@ -15,10 +14,10 @@ export const pendingCommentVotesKey: InjectionKey<Map<string, ReturnType<typeof 
 /**
  * 视频和评论的赞踩按钮立即响应点击。同一目标一次只提交一个请求，等待期间只保留最后一次选择。
  * @param initial - 载入时的赞踩数量和本人的选中状态。
- * @param submit - 提交指定方向的赞踩或取消操作。
+ * @param submit - 提交指定方向的赞踩或取消操作，返回服务器确认的方向和重复选择标记。
  * @returns 当前选中方向、显示数量和点击处理函数。
  */
-export function useVote(initial: InitialVote, submit: (direction: VoteDirection, active: boolean) => Promise<{ success: boolean }>) {
+export function useVote(initial: InitialVote, submit: (direction: VoteDirection, active: boolean) => Promise<VoteResponseDto>) {
 	const { t } = useI18n();
 	const self = useSelfUserInfoStore();
 	const selected = ref<VoteDirection | undefined>(initial.isUpvote ? "upvote" : initial.isDownvote ? "downvote" : undefined);
@@ -47,7 +46,13 @@ export function useVote(initial: InitialVote, submit: (direction: VoteDirection,
 				try {
 					const result = await submit(action, target !== undefined);
 					if (!result.success) throw new Error("赞踩请求未成功");
-					confirmed = target;
+					// 另一页面可能已经改选。同步服务器保留的方向，避免循环再次取消它。
+					confirmed = result.currentDirection ?? undefined;
+					if (selected.value === target) {
+						selected.value = confirmed;
+						if (result.alreadySelected && result.message)
+							useToast(result.message, "info");
+					}
 				} catch (error) {
 					// 用户已经改选时继续提交最新选择，旧请求的失败不能覆盖新操作。
 					if (selected.value === target) {

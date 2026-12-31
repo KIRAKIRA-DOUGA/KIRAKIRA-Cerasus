@@ -1,5 +1,3 @@
-import { type VideoTag } from "../VideoTag/VideoTagControllerDto";
-
 /**
  * 屏蔽用户的请求载荷
  */
@@ -201,6 +199,26 @@ export type GetBlockListRequestDto = {
 	};
 };
 
+/** 屏蔽列表中的视频标签。 */
+type BlockedVideoTag = {
+	/** 标签 ID */
+	tagId: number;
+	/** 各语言的标签名称 */
+	tagNameList: {
+		/** 语言标识 */
+		lang: string;
+		/** 该语言下的名称 */
+		tagName: {
+			/** 标签名称 */
+			name: string;
+			/** 是否为该语言的默认名称？ */
+			isDefault: boolean;
+			/** 是否为标签原名？ */
+			isOriginalTagName: boolean;
+		}[];
+	}[];
+};
+
 export type GetBlocklistResult = {
 	/** 屏蔽类型 */
 	type: string;
@@ -217,7 +235,7 @@ export type GetBlocklistResult = {
 	/** 被屏蔽用户头像 */
 	avatar?: string;
 	/** 被屏蔽的 TAG */
-	tag?: VideoTag;
+	tag?: BlockedVideoTag;
 };
 
 /**

@@ -8,6 +8,7 @@
 
 ## 同步后端 DTO
 
+- 每个 DTO 文件都要能独立复制和通过类型检查。前后端目录结构不同，禁止在 DTO 中导入或转导出其他 DTO，包括 `import type` 和内联 `import()` 类型。所需字段在当前文件内声明，避免依赖项目的全局类型别名。
 - 每当 KIRAKIRA-Rosales 的 PR 合入 `develop` 或 `production`，以合并提交中的 `src/controller/*ControllerDto.ts` 及其引用类型为准，在 Cerasus 的同名分支同步 `composables/api/` 下的请求和响应 DTO。发布到 `production` 时须独立核对。
 - 开发时可在配套 PR 中提前同步，后端合并后再核对最终结果。检查字段的增删、改名、类型、可选性和嵌套结构，保留前端的导入路径和文件格式。同步更新调用处，验证受影响的流程，并记录对应的 PR 或提交及尚未同步的差异。无需改动时也要说明核对结果。
 

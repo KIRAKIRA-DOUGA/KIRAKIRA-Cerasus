@@ -122,6 +122,26 @@ export type GetVideoCommentByKvidResponseDto = {
 	videoCommentList: (VideoCommentResult & { isBlockedByOther?: boolean })[];
 };
 
+/** 评论的赞踩方向。 */
+export type CommentVoteDirection = "upvote" | "downvote";
+
+/** 设置或取消评论赞踩的操作结果。 */
+export type CommentVoteResponseDto = {
+	/** 操作成功。 */
+	success: true;
+	/** 操作后本人的赞踩方向，未选中时为 null。 */
+	currentDirection: CommentVoteDirection | null;
+	/** 是否重复选择了相同方向？仅在重复点赞或点踩时返回 true。 */
+	alreadySelected?: boolean;
+	/** 提示信息。 */
+	message?: string;
+} | {
+	/** 操作失败。 */
+	success: false;
+	/** 失败原因。 */
+	message?: string;
+};
+
 /**
  * 视频评论点赞的请求参数
  */
@@ -135,12 +155,7 @@ export type EmitVideoCommentUpvoteRequestDto = {
 /**
  * 为视频评论点赞的请求的响应结果
  */
-export type EmitVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentUpvoteResponseDto = CommentVoteResponseDto;
 
 /**
  * 取消视频评论点赞的请求参数
@@ -155,12 +170,7 @@ export type CancelVideoCommentUpvoteRequestDto = {
 /**
  * 取消视频评论点赞的请求的响应结果
  */
-export type CancelVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentUpvoteResponseDto = CommentVoteResponseDto;
 
 /**
  * 视频评论点踩的请求参数
@@ -175,12 +185,7 @@ export type EmitVideoCommentDownvoteRequestDto = {
 /**
  * 为视频评论点踩的请求的响应结果
  */
-export type EmitVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentDownvoteResponseDto = CommentVoteResponseDto;
 
 /**
  * 取消视频评论点踩的请求参数
@@ -195,12 +200,7 @@ export type CancelVideoCommentDownvoteRequestDto = {
 /**
  * 取消视频评论点踩的请求的响应结果
  */
-export type CancelVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentDownvoteResponseDto = CommentVoteResponseDto;
 
 /**
  * 删除一个自己的视频评论的请求载荷
