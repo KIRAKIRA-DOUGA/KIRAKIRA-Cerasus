@@ -1,3 +1,5 @@
+import type { VoteResponseDto } from "../Video/VideoVoteControllerDto";
+
 /**
  * 基础视频评论数据
  */
@@ -135,12 +137,7 @@ export type EmitVideoCommentUpvoteRequestDto = {
 /**
  * 为视频评论点赞的请求的响应结果
  */
-export type EmitVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentUpvoteResponseDto = VoteResponseDto;
 
 /**
  * 取消视频评论点赞的请求参数
@@ -155,12 +152,7 @@ export type CancelVideoCommentUpvoteRequestDto = {
 /**
  * 取消视频评论点赞的请求的响应结果
  */
-export type CancelVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentUpvoteResponseDto = VoteResponseDto;
 
 /**
  * 视频评论点踩的请求参数
@@ -175,12 +167,7 @@ export type EmitVideoCommentDownvoteRequestDto = {
 /**
  * 为视频评论点踩的请求的响应结果
  */
-export type EmitVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentDownvoteResponseDto = VoteResponseDto;
 
 /**
  * 取消视频评论点踩的请求参数
@@ -195,12 +182,7 @@ export type CancelVideoCommentDownvoteRequestDto = {
 /**
  * 取消视频评论点踩的请求的响应结果
  */
-export type CancelVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentDownvoteResponseDto = VoteResponseDto;
 
 /**
  * 删除一个自己的视频评论的请求载荷
