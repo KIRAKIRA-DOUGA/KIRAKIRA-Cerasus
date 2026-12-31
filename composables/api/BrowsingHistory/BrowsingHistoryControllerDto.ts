@@ -1,5 +1,3 @@
-import type { ThumbVideoResponseDto } from "../Video/VideoControllerDto";
-
 /**
  * 浏览的内容的类型
  */
@@ -42,6 +40,32 @@ export type GetUserBrowsingHistoryWithFilterRequestDto = {
 	videoTitle?: string;
 };
 
+/** 浏览历史中的视频信息。 */
+type BrowsingHistoryVideo = {
+	/** 视频 ID (KVID) */
+	videoId: number;
+	/** 视频标题 */
+	title: string;
+	/** 封面图链接 */
+	image?: string;
+	/** 视频上传的日期，时间戳格式 */
+	uploadDate?: number;
+	/** 视频播放量 */
+	watchedCount?: number;
+	/** 视频作者名 */
+	uploader?: string;
+	/** 视频作者昵称 */
+	uploaderNickname?: string;
+	/** 创作者 UID */
+	uploaderId?: number;
+	/** 视频时长，单位 ms */
+	duration?: number;
+	/** 视频描述 */
+	description?: string;
+	/** 是否被屏蔽 */
+	isBlockedByOther?: boolean;
+};
+
 /**
  * 获取用户浏览历史的请求响应，全部或过滤后的用户浏览历史
  */
@@ -51,11 +75,8 @@ export type GetUserBrowsingHistoryWithFilterResponseDto = {
 	/** 附加的文本消息 */
 	message?: string;
 	/** 符合条件的浏览记录，按最后浏览时间降序排列 */
-	result?: (
-		& BrowsingHistory
-		& {
-			/** 最后更新时间 */
-			lastUpdateDateTime: number;
-		}
-		& ThumbVideoResponseDto["videos"][number])[];
+	result?: (BrowsingHistory & BrowsingHistoryVideo & {
+		/** 最后更新时间 */
+		lastUpdateDateTime: number;
+	})[];
 };

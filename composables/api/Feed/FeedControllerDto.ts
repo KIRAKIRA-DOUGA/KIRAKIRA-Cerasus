@@ -1,5 +1,3 @@
-import type { ThumbVideoResponseDto } from "../Video/VideoControllerDto.js";
-
 // marker.ts
 const ONLY_IN_TS_FILE = Symbol("ONLY_IN_TS_FILE"); // WARN: DO NOT RENAME THIS FILE AS `*.d.ts`
 void ONLY_IN_TS_FILE;
@@ -263,6 +261,32 @@ export type GetFeedContentRequestDto = {
 	};
 };
 
+/** 动态中的视频信息。 */
+type FeedVideo = {
+	/** 视频 ID (KVID) */
+	videoId: number;
+	/** 视频标题 */
+	title: string;
+	/** 封面图链接 */
+	image?: string;
+	/** 视频上传的日期，时间戳格式 */
+	uploadDate?: number;
+	/** 视频播放量 */
+	watchedCount?: number;
+	/** 视频作者名 */
+	uploader?: string;
+	/** 视频作者昵称 */
+	uploaderNickname?: string;
+	/** 创作者 UID */
+	uploaderId?: number;
+	/** 视频时长，单位 ms */
+	duration?: number;
+	/** 视频描述 */
+	description?: string;
+	/** 是否被屏蔽 */
+	isBlockedByOther?: boolean;
+};
+
 /**
  * 获取动态内容的请求响应
  */
@@ -284,7 +308,7 @@ export type GetFeedContentResponseDto = {
 		/** 内容数量 */
 		count: number;
 		/** 内容 */
-		content: ThumbVideoResponseDto["videos"];
+		content: FeedVideo[];
 	};
 };
 

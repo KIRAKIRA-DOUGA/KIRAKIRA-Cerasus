@@ -11,6 +11,11 @@ import jsdoc from "eslint-plugin-jsdoc";
 // plugins
 import unicorn from "eslint-plugin-unicorn";
 
+const noUninitializedLet = {
+	selector: ":not(ForOfStatement, ForInStatement) > VariableDeclaration[kind = 'let'] > VariableDeclarator[init = null]:not([id.typeAnnotation])",
+	message: "Type must be inferred at variable declaration",
+};
+
 export default defineConfig(
 	eslint.configs.recommended,
 	...tseslint.configs.recommended,
@@ -545,9 +550,16 @@ export default defineConfig(
 				name: "Boolean",
 				message: "Use !! instead.",
 			} */],
-			"no-restricted-syntax": ["error", {
-				selector: ":not(ForOfStatement, ForInStatement) > VariableDeclaration[kind = 'let'] > VariableDeclarator[init = null]:not([id.typeAnnotation])",
-				message: "Type must be inferred at variable declaration",
+			"no-restricted-syntax": ["error", noUninitializedLet],
+		},
+	},
+	// 前后端目录结构不同，DTO 需要能独立复制。检查导入、转导出和内联类型引用。
+	{
+		files: ["composables/api/**/*Dto{,.d}.ts"],
+		rules: {
+			"no-restricted-syntax": ["error", noUninitializedLet, {
+				selector: ":matches(Literal.source, TSImportType > TSLiteralType > Literal, TSExternalModuleReference > Literal, CallExpression[callee.name=require] > Literal)[value=/Dto(\\.[a-z.]+)?$/i]",
+				message: "请在当前 DTO 文件内声明所需类型，禁止引用其他 DTO 文件。",
 			}],
 		},
 	},

@@ -6,10 +6,10 @@ export type VideoVoteRequestDto = {
 	videoId: number;
 };
 
-/** 视频和评论共用的赞踩方向。 */
+/** 视频的赞踩方向。 */
 export type VoteDirection = "upvote" | "downvote";
 
-/** 视频和评论的赞踩操作结果。 */
+/** 设置或取消视频赞踩的操作结果。 */
 export type VoteResponseDto = {
 	/** 操作成功。 */
 	success: true;
