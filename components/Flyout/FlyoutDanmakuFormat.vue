@@ -1,6 +1,4 @@
 <script setup lang="ts">
-	import { animateSizeGenerator } from "utils/animation";
-
 	const flyoutFormat = defineModel<FlyoutModel>();
 	const format = defineModel<DanmakuFormat | UnwrapRef<DanmakuFormat>>("format", { required: true });
 

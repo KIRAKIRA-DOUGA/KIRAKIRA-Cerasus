@@ -2,8 +2,6 @@
  * 使用 `v-tooltip`，为元素添加自定义的工具提示。
  */
 
-import { AnchorNameList } from "classes/anchor-name";
-
 type VTooltipBindingValueNoPlain = {
 	title?: string;
 	placement?: Placement;

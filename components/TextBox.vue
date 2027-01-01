@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-	import { Icon, SoftButton } from "#components";
+	import { SoftButton } from "#components";
 	import { Transition } from "vue";
 
 	const props = withDefaults(defineProps<{

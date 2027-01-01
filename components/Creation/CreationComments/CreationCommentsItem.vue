@@ -1,6 +1,4 @@
 <script setup lang="ts">
-	import type { InitialVote } from "composables/vote";
-
 	const props = withDefaults(defineProps<{
 		/** 评论所在的视频的 ID */
 		videoId: number;

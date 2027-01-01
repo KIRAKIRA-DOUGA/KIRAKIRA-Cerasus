@@ -3,8 +3,6 @@
 </docs>
 
 <script setup lang="ts">
-	import type { ToastEvent } from "composables/toast";
-
 	type ToastEventWithTimestamp = ToastEvent & {
 		timestamp: number;
 		icon: DeclaredIcons;
