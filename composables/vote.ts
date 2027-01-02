@@ -1,4 +1,3 @@
-import type { InjectionKey } from "vue";
 import type { VoteDirection, VoteResponseDto } from "./api/Video/VideoVoteControllerDto";
 
 export interface InitialVote {

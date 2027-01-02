@@ -1,13 +1,9 @@
 // stylelint-disable property-no-vendor-prefix
 
-@use "sass:map";
-@use "sass:list";
-@use "sass:color";
 @use "../../assets/styles/theme/functions" as *;
 @use "../../assets/styles/theme/eases" as *;
 @use "../../assets/styles/theme/mixins" as *;
 @use "../../assets/styles/theme/effects" as *;
-@use "../../assets/styles/theme/variables" as *;
 @use "../../assets/styles/theme/z-indexes" as *;
 @import "../../assets/styles/global-colors";
 @import "../../assets/styles/elements/hyperlink";

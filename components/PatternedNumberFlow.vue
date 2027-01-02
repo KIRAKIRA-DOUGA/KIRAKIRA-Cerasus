@@ -1,6 +1,4 @@
 <script setup lang="ts">
-	import { Duration } from "classes/Duration";
-
 	const props = defineProps<{
 		/**
 		 * 指定数字的样板格式。

@@ -6,7 +6,7 @@
 <script setup lang="ts">
 	import type shaka from "shaka-player";
 	import { numbers } from "virtual:scss-var:theme/_variables";
-	import { basicDanmakuCommentStyle, createDanmakuComment } from "./PlayerVideoDanmakuSender.vue";
+	import { basicDanmakuCommentStyle } from "./PlayerVideoDanmakuSender.vue";
 
 	const props = defineProps<{
 		/** 视频源。 */

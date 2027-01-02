@@ -1,7 +1,5 @@
 <script setup lang="ts">
 	import beepSrc from "assets/audios/NOVA 2022.1 Alert Quick.ogg";
-	import type { ToastEvent } from "composables/toast";
-	import animationData from "lotties/spinner-dev1.json";
 
 	const { t } = useI18n();
 	const selfUserInfoStore = useSelfUserInfoStore();

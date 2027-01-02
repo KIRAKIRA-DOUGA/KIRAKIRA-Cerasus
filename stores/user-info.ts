@@ -1,5 +1,3 @@
-import type { GetSelfUserInfoByUuidResponseDto } from "composables/api/User/UserControllerDto";
-
 export const useSelfUserInfoStore = defineStore("user-info", {
 	state: () => ({
 		/**
