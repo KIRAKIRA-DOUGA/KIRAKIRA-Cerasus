@@ -34,29 +34,60 @@
 	const { t } = useI18n();
 	const selfUserInfoStore = useSelfUserInfoStore();
 
-	const headerCookie = useRequestHeaders(["cookie"]);
-	await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore, headerCookie });
-
-	const isSelf = ref(false); // 当前页面是否是自己
-	const isFollowing = ref(false); // 当前页面中的用户是否已经关注
-	const userInfo = ref<GetUserInfoByUidResponseDto>(); // 用户信息（并非自己的用户信息）
+	const route = useRoute();
+	const urlUid = computed(() => route.params.uid ? Number(route.params.uid) : undefined);
+	const viewerUid = computed(() => selfUserInfoStore.userInfo.uid);
 	const actionMenu = ref<FlyoutModel>();
 	const currentTab = computed(() => currentUserTab());
 
-	const urlUid = ref<number>(0); // URL 中的 UID
-	urlUid.value = currentUserUid(); // SSR
-	const nuxtApp = useNuxtApp();
-	nuxtApp.hook("page:finish", () => {
-		urlUid.value = currentUserUid(); // CSR
+	// /user 的旧会话可能没有初始化标识。等待侧栏完成验证，不能用 UID Cookie 猜测身份。
+	watch([urlUid, viewerUid], ([uid, viewer]) => {
+		if (uid === undefined && viewer !== undefined && getLocaleRouteSlug(route)[0] === "user")
+			navigate(`/user/${viewer}`, { replace: true });
 	});
 
-	const selfUid = computed(() => selfUserInfoStore.userInfo.uid); // 自己的 UID（如果已经登陆）
+	const headerCookie = useRequestHeaders(["cookie"]);
+	const { data, error } = await useAsyncData(() => `user-profile-${urlUid.value}`, async () => {
+		const uid = urlUid.value;
+		if (uid === undefined) return { uid };
+		const viewer = viewerUid.value;
+		const { success, result, isBlocked } = await api.user.getUserInfo({ uid }, headerCookie);
+		if (isBlocked || uid === 0 && !success)
+			throw createError({ status: 404, data: { type: "user" } });
+		if (!success || !result) throw createError({ status: 502 });
+		const { avatar, username, userNickname, gender, roles, signature, userCreateDateTime } = result;
+		return {
+			uid, viewer, avatar, username, userNickname, gender, roles, signature, userCreateDateTime,
+			isSelf: result.isSelf,
+			isFollowing: viewer === undefined ? undefined : result.isFollowing,
+		};
+	});
+	if (error.value) throw error.value;
+	watch(error, value => {
+		if (value) showError(value);
+	});
+
+	const profile = computed(() => data.value?.uid === urlUid.value ? data.value : undefined);
+	const isSelf = computed(() => {
+		if (selfUserInfoStore.displayUser) return selfUserInfoStore.displayUser.uid === urlUid.value;
+		return !selfUserInfoStore.isSessionChecked && profile.value?.isSelf === true;
+	});
+	const showActions = computed(() => selfUserInfoStore.isSessionChecked || !!selfUserInfoStore.displayUser || isSelf.value);
+	const { isFollowing } = useUserRelationship(() => profile.value, "user");
+	watch([urlUid, viewerUid], () => actionMenu.value = undefined);
+
+	const titleUserNickname = computed(() => profile.value?.userNickname ? t("user_page.title_affix", [profile.value.userNickname]) : "");
+	useHead({ title: titleUserNickname });
 
 	/**
 	 * 屏蔽一个用户
 	 */
 	async function blockUser() {
 		try {
+			if (!selfUserInfoStore.isLoggedIn) {
+				useEvent("app:requestLogin");
+				return;
+			}
 			const blockUid = urlUid.value;
 
 			if (blockUid == null || blockUid <= 0) {
@@ -87,55 +118,26 @@
 			useToast(t("block_and_hide.toasts.block_error"), "error", 5000);
 		}
 	}
-
-	/**
-	 * fetch user profile data
-	 */
-	async function fetchUserData() {
-		if (urlUid.value === selfUserInfoStore.userInfo.uid)
-			isSelf.value = true;
-		else {
-			isSelf.value = false;
-			const getUserInfoByUidRequest: GetUserInfoByUidRequestDto = {
-				uid: urlUid.value,
-			};
-			const headerCookie = useRequestHeaders(["cookie"]);
-			const userInfoResult = await api.user.getUserInfo(getUserInfoByUidRequest, headerCookie);
-			if (!userInfoResult.success)
-				useToast(t("toast.failed_to_fetch_user_info"), "error", 5000);
-
-			if (userInfoResult.isBlocked)
-				throw createError({ status: 404, data: { type: "user" } });
-
-			isFollowing.value = !!userInfoResult.result?.isFollowing;
-			userInfo.value = userInfoResult;
-		}
-	}
-
-	await fetchUserData();
-	watch(() => [urlUid.value, selfUid.value], fetchUserData);
-
-	const titleUserNickname = computed(() => isSelf.value ? selfUserInfoStore.userInfo.userNickname ? t("user_page.title_affix", [selfUserInfoStore.userInfo.userNickname]) : "" : userInfo.value?.result?.userNickname ? t("user_page.title_affix", [userInfo.value?.result?.userNickname]) : "");
-	useHead({ title: titleUserNickname });
 </script>
 
 <template>
 	<div>
-		<header>
+		<ContentUnavailable v-if="urlUid === undefined && !selfUserInfoStore.isLoggedIn" icon="person" :title="$t('please_login')" page needLogin />
+		<header v-if="urlUid !== undefined">
 			<div>
 				<div class="content">
 					<UserContent
-						:avatar="isSelf ? selfUserInfoStore.userInfo.avatar : userInfo?.result?.avatar"
-						:username="isSelf ? selfUserInfoStore.userInfo.username : userInfo?.result?.username"
-						:nickname="isSelf ? selfUserInfoStore.userInfo.userNickname : userInfo?.result?.userNickname"
-						:gender="isSelf ? selfUserInfoStore.userInfo.gender : userInfo?.result?.gender"
-						:roles="isSelf ? selfUserInfoStore.userInfo.roles : userInfo?.result?.roles"
+						:avatar="profile?.avatar"
+						:username="profile?.username"
+						:nickname="profile?.userNickname"
+						:gender="profile?.gender"
+						:roles="profile?.roles"
 						size="huge"
 						avatarFullWidth
 					>
-						{{ isSelf ? selfUserInfoStore.userInfo.signature : userInfo?.result?.signature }}
+						{{ profile?.signature }}
 						<template #actionButtons>
-							<div class="actions">
+							<div v-if="showActions" class="actions">
 								<!-- <SoftButton v-tooltip:y="'私信'" icon="email" /> -->
 								<SoftButton
 									v-if="!isSelf"
@@ -161,8 +163,8 @@
 				</TabBar>
 			</div>
 		</header>
-		<div v-if="!userInfo?.isBlocked" class="slot">
-			<NuxtPage />
+		<div v-if="urlUid !== undefined && !error" class="slot">
+			<NuxtPage :isSelf :userJoinDate="profile?.userCreateDateTime" />
 		</div>
 	</div>
 </template>

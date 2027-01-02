@@ -1,51 +1,14 @@
 <script setup lang="ts">
-	const urlUid = ref();
-	// SSR
-	urlUid.value = currentUserUid();
-	// CSR
-	const nuxtApp = useNuxtApp();
-	nuxtApp.hook("page:finish", () => {
-		urlUid.value = currentUserUid();
-	});
-
-	const selfUserInfoStore = useSelfUserInfoStore();
-
+	defineProps<{
+		/** 是否展示本人的主页控件？ */
+		isSelf: boolean;
+		/** 用户注册时间。 */
+		userJoinDate?: number;
+	}>();
+	const route = useRoute();
+	const urlUid = computed(() => Number(route.params.uid));
 	const userBirthday = ref(0);
-	const userJoinDate = ref(0);
-	const userId = ref<number>();
-
 	const userVideos = ref<GetVideoByUidResponseDto>();
-
-	/**
-	 * Fetch all data.
-	 */
-	async function fetchData() {
-		const fetchUserDataPromise = new Promise<void>(resolve => {
-			fetchUserData().then(resolve);
-		});
-		const fetchUserVideoDataPromise = new Promise<void>(resolve => {
-			fetchUserVideoData().then(resolve);
-		});
-		await Promise.allSettled([fetchUserDataPromise, fetchUserVideoDataPromise]);
-	}
-
-	/**
-	 * Fetch the user profile data.
-	 */
-	async function fetchUserData() {
-		// TODO: 现在获取用户信息的接口还没法获得这些信息
-
-		const getUserInfoByUidRequest: GetUserInfoByUidRequestDto = {
-			uid: urlUid.value,
-		};
-		const userInfoResult = await api.user.getUserInfo(getUserInfoByUidRequest);
-		if (userInfoResult.success) {
-			const userInfo = userInfoResult.result;
-			userJoinDate.value = userInfo?.userCreateDateTime ?? 0; // TODO
-		}
-		userBirthday.value = 0; // TODO
-		userId.value = urlUid.value; // TODO
-	}
 
 	/**
 	 * Fetch the videos according to the query.
@@ -59,8 +22,8 @@
 			userVideos.value = videosResponse;
 		} catch (error) { console.error(error); }
 	}
-	watch(urlUid, fetchData, { deep: true });
-	await fetchData();
+	watch(urlUid, fetchUserVideoData);
+	await fetchUserVideoData();
 </script>
 
 <template>
@@ -82,7 +45,7 @@
 		</div>
 
 		<div class="right">
-			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/upload">{{ $t("manage_content") }}</Button>
+			<Button v-if="isSelf" href="/upload">{{ $t("manage_content") }}</Button>
 
 			<div class="toolbox-card">
 				<div class="user-counts">
@@ -121,7 +84,7 @@
 
 						<div v-tooltip:x="'UID'" class="uid">
 							<Icon name="fingerprint" />
-							<span>{{ userId }}</span>
+							<span>{{ urlUid }}</span>
 						</div>
 					</div>
 					<div class="shading shading-title">

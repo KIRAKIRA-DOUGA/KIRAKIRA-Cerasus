@@ -4,16 +4,11 @@
 
 	const route = useRoute();
 
-	const urlUid = ref();
-	// SSR
-	urlUid.value = currentUserUid();
-	// CSR
-	const nuxtApp = useNuxtApp();
-	nuxtApp.hook("page:finish", () => {
-		urlUid.value = currentUserUid();
-	});
-
-	const selfUserInfoStore = useSelfUserInfoStore();
+	defineProps<{
+		/** 是否展示本人的主页控件？ */
+		isSelf: boolean;
+	}>();
+	const urlUid = computed(() => Number(route.params.uid));
 
 	const videos = ref<GetVideoByUidResponseDto>();
 	const { query } = route;
@@ -41,7 +36,6 @@
 		} catch (error) { console.error(error); }
 	}
 	watch(data, fetchUserVideoData, { deep: true });
-	onMounted(fetchUserVideoData);
 	await fetchUserVideoData();
 </script>
 
@@ -64,7 +58,7 @@
 		</div>
 
 		<div class="right">
-			<Button v-if="urlUid === selfUserInfoStore.userInfo.uid" href="/upload">{{ $t("manage_content") }}</Button>
+			<Button v-if="isSelf" href="/upload">{{ $t("manage_content") }}</Button>
 
 			<div class="toolbox-card">
 				<section>

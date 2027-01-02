@@ -460,6 +460,7 @@ export default {
 	cover: "Cover",
 	select_cover: "Select Cover",
 	follow_verb: "Follow",
+	unfollow_verb: "Unfollow",
 	following: "Following",
 	follower: "Follower | Followers",
 	fans: "Fan | Fans",

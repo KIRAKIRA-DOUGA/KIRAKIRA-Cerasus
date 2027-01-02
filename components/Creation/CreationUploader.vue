@@ -10,13 +10,13 @@
 		roles?: string[];
 		/** 粉丝数。 */
 		followers: number;
-		/** 是否已关注？ */
-		isFollowing: boolean;
-		/** 是否是自己？ */
-		isSelf?: boolean;
+		/** 是否已关注？关系未知时为 null。 */
+		isFollowing: boolean | null;
 		/** 用户 UID。 */
 		uid: number;
 	}>();
+	const self = useSelfUserInfoStore();
+	const showFollow = computed(() => (self.isSessionChecked || !!self.displayUser) && self.displayUser?.uid !== props.uid);
 </script>
 
 <template>
@@ -33,7 +33,7 @@
 				{{ followers }} {{ $t("follower", followers) }}
 			</template>
 		</UserContent>
-		<FollowButton v-if="!isSelf" :uid :isFollowing />
+		<FollowButton v-if="showFollow" :uid :isFollowing />
 	</Comp>
 </template>
 

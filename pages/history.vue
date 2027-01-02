@@ -26,16 +26,22 @@
 	 * 获取全部或过滤后的用户浏览历史
 	 */
 	async function getUserBrowsingHistory() {
+		const { uid } = selfUserInfoStore.userInfo;
+		if (uid === undefined) return;
 		const getUserBrowsingHistoryWithFilterRequest: GetUserBrowsingHistoryWithFilterRequestDto = {
 			videoTitle: searchText.value,
 		};
-		const headerCookie = useRequestHeaders(["cookie"]);
-		const result = await api.browsingHistory.getUserBrowsingHistoryWithFilter(getUserBrowsingHistoryWithFilterRequest, headerCookie);
-		browsingHistory.value = result.result;
+		const result = await api.browsingHistory.getUserBrowsingHistoryWithFilter(getUserBrowsingHistoryWithFilterRequest, {});
+		if (uid === selfUserInfoStore.userInfo.uid)
+			browsingHistory.value = result.result;
 	}
 
 	useHead({ title: t("history") });
-	await getUserBrowsingHistory();
+	watch(() => selfUserInfoStore.userInfo.uid, async uid => {
+		browsingHistory.value = [];
+		searchText.value = "";
+		if (uid !== undefined) await getUserBrowsingHistory();
+	}, { immediate: true });
 </script>
 
 <template>

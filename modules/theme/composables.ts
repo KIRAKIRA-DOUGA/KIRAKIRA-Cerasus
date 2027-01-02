@@ -4,15 +4,14 @@ import { PALETTE_LIST } from "./types";
 /**
  * 服务端渲染时，从请求的 Cookie 读取页面初始化标识。
  * 用户允许主题同步且查询成功时，用最新设置更新主题 Cookie，浏览器会随本次 SSR 响应收到这些更新。
- * @returns 主题同步成功时返回页面展示数据，否则返回 undefined。
  */
-export async function cookieBaker(): Promise<void | GetUserBootstrapDataByHintResponseDto["result"]> {
+export async function cookieBaker(): Promise<void> {
 	// Cookie 键 - 页面初始化标识
 	const BOOTSTRAP_HINT_COOKIE_KEY = "user-data-bootstrap-hint";
 
 	if (environment.server) { // 仅限服务端
 		// Nuxt cookie 对象 - 是否同步样式
-		const isAllowSyncThemeSettings = useCookie<boolean>(COOKIE_KEY.isAllowSyncThemeSettings, DEFAULT_LAX_COOKIE_OPTION);
+		const isAllowSyncThemeSettings = useCookie<boolean | "true" | "false">(COOKIE_KEY.isAllowSyncThemeSettings, DEFAULT_LAX_COOKIE_OPTION);
 
 		// Nuxt cookie 对象 - 用户样式设置
 		const cookieThemeType = useCookie(COOKIE_KEY.themeTypeCookieKey, DEFAULT_LAX_COOKIE_OPTION);
@@ -24,47 +23,34 @@ export async function cookieBaker(): Promise<void | GetUserBootstrapDataByHintRe
 		// nuxt cookie 对象 - 是否使用离线样式设置
 		const isOfflineSettings = useCookie<boolean>(COOKIE_KEY.isOfflineSettingsCookieKey, DEFAULT_LAX_COOKIE_OPTION);
 
-		if (
-			typeof isAllowSyncThemeSettings.value === "boolean" && isAllowSyncThemeSettings.value ||
-			typeof isAllowSyncThemeSettings.value === "string" && isAllowSyncThemeSettings.value === "true"
-		) {
-			// Nuxt cookie 对象 - 页面初始化标识
-			const cookieBootstrapHint = useCookie(BOOTSTRAP_HINT_COOKIE_KEY, DEFAULT_LAX_COOKIE_OPTION); // NOTE: sameSite 是 lax 而不是 strict
+		// 展示身份与主题同步开关无关。仅将侧栏和主页需要的公开字段交给客户端。
+		const hint = useCookie<string>(BOOTSTRAP_HINT_COOKIE_KEY, { readonly: true }).value;
+		const self = useSelfUserInfoStore();
+		const sync = isAllowSyncThemeSettings.value;
+		const enabled = sync === true || sync === "true";
+		if (sync === false || sync === "false")
+			isOfflineSettings.value = false;
+		else if (!enabled) {
+			isAllowSyncThemeSettings.value = true;
+			isOfflineSettings.value = true;
+		}
 
-			const userDataBootstrapHint = cookieBootstrapHint.value;
+		if (typeof hint !== "string" || !hint) return;
+		const response = await api.user.getUserBootstrapDataByHint({ userDataBootstrapHint: hint }).catch(() => undefined);
+		if (!response?.success || !response.result) return;
+		const { result } = response;
+		const { uid, avatar, userNickname } = result;
+		if (uid !== undefined && Number.isSafeInteger(uid) && uid >= 0)
+			self.bootstrapUser = { uid, avatar, userNickname };
 
-			if (!userDataBootstrapHint)
-				return undefined;
-
-			// 用户允许主题同步且已有页面初始化标识时，按该标识查询保存的样式设置并写入主题 Cookie
-			const getUserBootstrapDataByHintRequest: GetUserBootstrapDataByHintRequestDto = {
-				userDataBootstrapHint,
-			};
-			const selfUserInfoStore = useSelfUserInfoStore();
-			const userBootstrapDataByHint = await api.user.getUserBootstrapDataByHint({ getUserBootstrapDataByHintRequest, selfUserInfoStore, headerCookie: undefined });
-
-			if (!userBootstrapDataByHint || !userBootstrapDataByHint.success || !userBootstrapDataByHint.result)
-				return undefined;
-
-			cookieThemeType.value = userBootstrapDataByHint.result.themeType || THEME_ENV.SYSTEM_THEME;
-			cookieThemeColor.value = userBootstrapDataByHint.result.themeColor ? (PALETTE_LIST as unknown as string[]).includes(userBootstrapDataByHint.result.themeColor) ? userBootstrapDataByHint.result.themeColor : THEME_ENV.CUSTOM_THEME_COLOR : THEME_ENV.DEFAULT_THEME_COLOR;
-			cookieThemeColorCustom.value = userBootstrapDataByHint.result.themeColorCustom || THEME_ENV.DEFAULT_CUSTOM_THEME_COLOR;
-			cookieColoredSidebar.value = userBootstrapDataByHint.result.coloredSideBar === true;
+		if (enabled) {
+			cookieThemeType.value = result.themeType || THEME_ENV.SYSTEM_THEME;
+			cookieThemeColor.value = result.themeColor ? (PALETTE_LIST as unknown as string[]).includes(result.themeColor) ? result.themeColor : THEME_ENV.CUSTOM_THEME_COLOR : THEME_ENV.DEFAULT_THEME_COLOR;
+			cookieThemeColorCustom.value = result.themeColorCustom || THEME_ENV.DEFAULT_CUSTOM_THEME_COLOR;
+			cookieColoredSidebar.value = result.coloredSideBar === true;
 			// HACK: 6 在此处添加
 
 			isOfflineSettings.value = false;
-
-			return userBootstrapDataByHint.result;
-		} else if (
-			typeof isAllowSyncThemeSettings.value === "boolean" && !isAllowSyncThemeSettings.value ||
-			typeof isAllowSyncThemeSettings.value === "string" && isAllowSyncThemeSettings.value === "false"
-		) {
-			isOfflineSettings.value = false;
-			return undefined;
-		} else {
-			isAllowSyncThemeSettings.value = true;
-			isOfflineSettings.value = true;
-			return undefined;
 		}
 	}
 }

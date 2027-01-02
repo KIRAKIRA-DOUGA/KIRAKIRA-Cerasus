@@ -19,7 +19,9 @@
 	const kvid = +route.params.kvid;
 	const videoSource = ref<string>();
 	const videoDetails = ref<VideoData>();
-	const isBlockedByUploader = ref(false);
+	const self = useSelfUserInfoStore();
+	const viewer = self.userInfo.uid;
+	const initiallyBlockedByUploader = ref(false);
 	const selectedTab = ref("info");
 	const transitionName = ref("page-jump-in");
 	const title = computed(() => videoDetails.value?.title ?? "");
@@ -54,7 +56,7 @@
 			if (videoDataResponse.isBlocked)
 				throw createError({ status: 404, data: { type: "video" } });
 
-			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
+			initiallyBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
 			const videoPartData = videoData?.videoPart?.[0]; // TODO: 因为要做 分P 视频，所以这里获取到的视频是一个数组，这里暂时取了数组第 0 位。应改进为读取数组中的所有视频，并根据 id 排序渲染成 分P 列表
 			if (videoData?.title && videoPartData?.link) {
@@ -82,6 +84,13 @@
 
 	watch(() => kvid, fetchVideoData);
 	await fetchVideoData();
+
+	const { isFollowing, isBlockedByOther: isBlockedByUploader } = useUserRelationship(() => ({
+		uid: videoDetails.value?.uploaderInfo?.uid,
+		viewer,
+		isFollowing: videoDetails.value?.uploaderInfo?.isFollowing,
+		isBlockedByOther: initiallyBlockedByUploader.value,
+	}), "video");
 
 	// 移动端切换标签会卸载详情和评论组件，保留尚未提交完成的选择。
 	provide(pendingCommentVotesKey, new Map());
@@ -170,13 +179,13 @@
 						</div>
 						<div class="right">
 							<CreationUploader
-								:uid="videoDetails?.uploaderInfo?.uid ?? 0"
+								v-if="videoDetails?.uploaderInfo?.uid !== undefined"
+								:uid="videoDetails.uploaderInfo.uid"
 								:avatar="videoDetails?.uploaderInfo?.avatar"
 								:nickname="videoDetails?.uploaderInfo?.userNickname ?? ''"
 								:username="videoDetails?.uploaderInfo?.username ?? ''"
 								:followers="videoDetails?.uploaderFollowers ?? 0"
-								:isFollowing="!!videoDetails?.uploaderInfo?.isFollowing"
-								:isSelf="videoDetails?.uploaderInfo?.isSelf"
+								:isFollowing
 							/>
 						</div>
 					</div>

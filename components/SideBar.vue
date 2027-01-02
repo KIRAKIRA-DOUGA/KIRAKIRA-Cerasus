@@ -20,48 +20,18 @@
 	}>();
 
 	const selfUserInfoStore = useSelfUserInfoStore();
-	const appSettingsStore = useAppSettingsStore();
+	const { displayUser } = storeToRefs(selfUserInfoStore);
 	const showLogin = ref(false);
 	const [DefineAvatar, Avatar] = createReusableTemplate();
 	const scopeId = useParentScopeId()!;
 	const flyoutNotifications = ref<FlyoutModel>();
 
 	/**
-	 * 判断用户是否合法，或者判断用户是否已经登录？
-	 * @returns 用户已经登录？
-	 */
-	async function checkUser(): Promise<boolean> {
-		const checkUserResult = await api.user.checkUserToken();
-		return checkUserResult.success && !!checkUserResult.userTokenOk;
-	}
-
-	/**
-	 * 如果用户已登录，则根据 cookie 中的 uuid 和 token 来获取用户信息（同时具有验证用户 token 的功能）
-	 * 如果未登录或验证不成功，则清空全局变量中的用户信息并清空残留 cookie
-	 */
-	async function getUserInfo() {
-		const checkUserResult = await checkUser();
-		if (checkUserResult)
-			try {
-				const headerCookie = useRequestHeaders(["cookie"]);
-				await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore, selfUserInfoStore, headerCookie });
-			} catch (error) {
-				console.error("ERROR", "Failed to get current logged in user info:", error);
-				useToast(t("toast.get_current_logged_in_user_info_failed"), "error", 7000);
-			}
-		else {
-			// TODO: 如果用户未登录，要怎样？要引导登录吗？
-			api.user.userLogout({ appSettingsStore, selfUserInfoStore }); // 如果未登录或验证不成功，则清空全局变量中的用户信息并清空残留 cookie
-			console.warn("WARN", "User not logged in or authentication failed.");
-		}
-	}
-
-	/**
 	 * 点击用户头像事件。未获取初始化数据时提示登录，已获取初始化数据时导航到个人主页。
 	 */
 	function onClickUser() {
-		if (!selfUserInfoStore.isBootstrapDataReady || !selfUserInfoStore.userInfo.uid) showLogin.value = true;
-		else navigate(`/user/${selfUserInfoStore.userInfo.uid}`);
+		if (displayUser.value?.uid === undefined) showLogin.value = true;
+		else navigate(`/user/${displayUser.value.uid}`);
 	}
 
 	/**
@@ -81,21 +51,19 @@
 	// 事件总线
 	// 发生尝试唤起登录窗口事件，唤起登录窗口
 	useListen("app:requestLogin", () => showLogin.value = true);
-	// 发生用户登录事件时获取用户信息
-	useListen("user:login", async loginStatus => {
-		if (loginStatus)
-			await getUserInfo();
-	});
 
-	// 获取用户信息
-	onMounted(async () => await getUserInfo());
+	onMounted(async () => {
+		await selfUserInfoStore.refreshSession();
+		if (selfUserInfoStore.sessionFailed)
+			useToast(t("toast.get_current_logged_in_user_info_failed"), "error", 7000);
+	});
 </script>
 
 <template>
 	<DefineAvatar>
 		<UserAvatar
-			v-tooltip:right="selfUserInfoStore.isBootstrapDataReady ? selfUserInfoStore.userInfo.userNickname : $t('login')"
-			:avatar="!selfUserInfoStore.tempHideAvatarFromSidebar ? selfUserInfoStore.userInfo.avatar : undefined"
+			v-tooltip:right="displayUser ? displayUser.userNickname : $t('login')"
+			:avatar="!selfUserInfoStore.tempHideAvatarFromSidebar ? displayUser?.avatar : undefined"
 			hoverable
 		/>
 	</DefineAvatar>
@@ -143,7 +111,7 @@
 		<div class="bottom icons">
 			<Avatar class="pc" @click="onClickUser" />
 			<SoftButton
-				v-if="selfUserInfoStore.isBootstrapDataReady"
+				v-if="selfUserInfoStore.isLoggedIn"
 				v-tooltip:right="$t('notification', 2)"
 				icon="notifications"
 				:active="!!flyoutNotifications"

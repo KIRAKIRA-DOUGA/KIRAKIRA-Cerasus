@@ -45,12 +45,6 @@
 	}
 
 	await getMyInvitationCode();
-
-	// 发生用户登录事件时获取用户的邀请码
-	useListen("user:login", async loginStatus => {
-		if (loginStatus)
-			await getMyInvitationCode();
-	});
 </script>
 
 <template>

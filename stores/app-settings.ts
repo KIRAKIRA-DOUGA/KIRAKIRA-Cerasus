@@ -56,5 +56,6 @@ export const useAppSettingsStore = defineStore("app-settings", {
 	},
 	persist: {
 		storage: piniaPluginPersistedstate.localStorage(),
+		omit: ["authenticatorType"],
 	},
 });

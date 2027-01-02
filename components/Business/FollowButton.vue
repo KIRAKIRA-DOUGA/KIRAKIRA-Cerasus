@@ -1,105 +1,84 @@
 <docs>
-	# 关注/取消关注按钮。
+	# 关注/取消关注按钮
 </docs>
 
 <script setup lang="ts">
 	const props = defineProps<{
 		/** 用户 UID。 */
 		uid: number;
-		/** 是否已关注？（初始化时的） */
-		isFollowing: boolean;
+		/** 是否已关注？关系未知时为 null。 */
+		isFollowing: boolean | null;
 	}>();
 
 	const { t } = useI18n();
+	const self = useSelfUserInfoStore();
+	const isFollowing = ref(props.isFollowing);
+	const isTogglingFollow = ref(false);
+	const unfollowMenu = ref<FlyoutModel>();
 
-	const isFollowing = ref(props.isFollowing); // 是否正在关注
-	const isTogglingFollow = ref(false); // 是否正在发送关注或取消关注用户的请求
-	const followButton = ref<InstanceType<typeof Button>>(); // 关注按钮实例
-	const unfollowMenu = ref<FlyoutModel>(); // 点击「已关注」按钮时会出现的取消关注菜单
+	// 路由复用组件时，旧用户的菜单和在途操作都不应影响新目标。
+	let revision = 0;
+	watch([() => props.uid, () => props.isFollowing, () => self.userInfo.uid], () => {
+		revision++;
+		isFollowing.value = props.isFollowing;
+		isTogglingFollow.value = false;
+		unfollowMenu.value = undefined;
+	});
 
-	/**
-	 * 关注按钮点击事件。
-	 * @param e - 鼠标事件。
-	 */
-	async function onFollowButtonClick(e: MouseEvent) {
-		const button = e.target as HTMLButtonElement;
-		if (!isFollowing.value)
-			await animateSize(button, async () => {
-				await followingUser();
-			});
-		else
+	function onFollowButtonClick(e: MouseEvent) {
+		if (!self.isLoggedIn) {
+			useEvent("app:requestLogin");
+			return;
+		}
+		if (isFollowing.value)
 			unfollowMenu.value = [e, "y"];
+		else
+			setFollowing(true);
 	}
 
 	/**
-	 * 取消关注按钮点击事件。
+	 * 更新关注关系。
+	 * @param following - 是否要关注该用户？
 	 */
-	async function onUnfollowButtonClick() {
-		if (!followButton.value) return;
-		const button = followButton.value.$el as HTMLButtonElement;
-		await animateSize(button, async () => {
-			await unfollowingUser();
-		});
-	}
-
-	/**
-	 * 关注当前 URL 所对应的用户。
-	 */
-	async function followingUser() {
+	async function setFollowing(following: boolean) {
+		if (isFollowing.value === null || isTogglingFollow.value || !self.isLoggedIn || props.uid === self.userInfo.uid) return;
+		const current = revision;
 		isTogglingFollow.value = true;
 		try {
-			const followingUploaderRequest: FollowingUploaderRequestDto = {
-				followingUid: props.uid ?? -1,
-			};
-			const { data } = await api.feed.followingUploader(followingUploaderRequest);
-			if (data.value?.success)
-				isFollowing.value = true;
+			const result = following ?
+				await api.feed.followingUploader({ followingUid: props.uid }) :
+				await api.feed.unfollowingUploader({ unfollowingUid: props.uid });
+			if (current !== revision) return;
+			if (result.success)
+				isFollowing.value = following;
 			else
 				useToast(t("toast.something_went_wrong"), "error", 5000);
-		} catch (error) {
-			useToast(t("toast.something_went_wrong"), "error", 5000);
-			console.error("ERROR", "关注用户时出错：", error);
+		} catch {
+			if (current === revision) useToast(t("toast.something_went_wrong"), "error", 5000);
+		} finally {
+			if (current === revision) isTogglingFollow.value = false;
 		}
-		isTogglingFollow.value = false;
-	}
-
-	/**
-	 * 取关当前 URL 所对应的用户。
-	 */
-	async function unfollowingUser() {
-		isTogglingFollow.value = true;
-		try {
-			const unfollowingUploaderRequest: UnfollowingUploaderRequestDto = {
-				unfollowingUid: props.uid ?? -1,
-			};
-			const { data } = await api.feed.unfollowingUploader(unfollowingUploaderRequest);
-			if (data.value?.success)
-				isFollowing.value = false;
-			else {
-				isFollowing.value = true;
-				useToast(t("toast.something_went_wrong"), "error", 5000);
-			}
-		} catch (error) {
-			isFollowing.value = true;
-			useToast(t("toast.something_went_wrong"), "error", 5000);
-			console.error("ERROR", "取消关注用户时出错：", error);
-		}
-		isTogglingFollow.value = false;
 	}
 </script>
 
 <template>
 	<Button
-		ref="followButton"
 		class="follow-button"
-		:icon="isFollowing ? 'check' : 'add'"
-		:disabled="isTogglingFollow"
+		:icon="isFollowing === null ? undefined : isFollowing ? 'check' : 'add'"
+		:disabled="isFollowing === null || isTogglingFollow"
+		:aria-busy="isFollowing === null || isTogglingFollow"
 		:loading="isTogglingFollow"
 		@click="onFollowButtonClick"
 	>
-		{{ isFollowing ? $t("following") : $t("follow_verb") }}
+		{{ isFollowing === null ? "…" : isFollowing ? $t("following") : $t("follow_verb") }}
 		<Menu v-model="unfollowMenu">
-			<MenuItem icon="close" @click="onUnfollowButtonClick">{{ $t("unfollow_verb") }}</MenuItem>
+			<MenuItem icon="close" @click="setFollowing(false)">{{ $t("unfollow_verb") }}</MenuItem>
 		</Menu>
 	</Button>
 </template>
+
+<style scoped lang="scss">
+	.follow-button:deep(.button-content) {
+		min-width: 8em;
+	}
+</style>

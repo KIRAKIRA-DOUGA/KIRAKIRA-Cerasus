@@ -16,7 +16,7 @@ import type {
 	DeleteTotpAuthenticatorByTotpVerificationCodeResponseDto,
 	DeleteUserEmailAuthenticatorRequestDto,
 	DeleteUserEmailAuthenticatorResponseDto, ForgotPasswordRequestDto, ForgotPasswordResponseDto, GetBlockedUserResponseDto, GetMyInvitationCodeResponseDto,
-	GetSelfUserInfoByUuidRequestDto, GetSelfUserInfoByUuidResponseDto,
+	GetSelfUserInfoByUuidResponseDto,
 	GetUserAvatarUploadSignedUrlResponseDto,
 	GetUserBootstrapDataByHintRequestDto,
 	GetUserBootstrapDataByHintResponseDto,
@@ -80,77 +80,29 @@ export const updateOrCreateUserInfo = async (updateOrCreateUserInfoRequest: Upda
 	return await POST(`${USER_API_URI}/update/info`, updateOrCreateUserInfoRequest, { credentials: "include" }) as UpdateOrCreateUserInfoResponseDto;
 };
 
-type AppSettingsStoreType = ReturnType<typeof useAppSettingsStore>;
-type SelfUserInfoStoreType = ReturnType<typeof useSelfUserInfoStore>;
 /**
- * 获取当前登录用户的资料，并同步到传入的状态仓库。
- * @param props - 登录凭据、服务端转发的 Cookie 和待更新的状态仓库
- * @returns 当前登录用户的资料查询结果
+ * 用浏览器的会话查询本人资料。
+ * @param signal - 切换会话时取消尚未完成的请求。
+ * @returns 本人资料查询结果。
  */
-export const getSelfUserInfo = async (
-	props: {
-		getSelfUserInfoRequest: GetSelfUserInfoByUuidRequestDto | undefined;
-		appSettingsStore: AppSettingsStoreType | undefined;
-		selfUserInfoStore: SelfUserInfoStoreType | undefined;
-		headerCookie: { cookie?: string | undefined } | undefined;
-	},
-): Promise<GetSelfUserInfoByUuidResponseDto> => {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
-	const data = await $fetch<GetSelfUserInfoByUuidResponseDto>(
-		`${USER_API_URI}/self`,
-		{
-			method: "POST",
-			headers: props.headerCookie,
-			body: { ...props.getSelfUserInfoRequest },
-			credentials: "include",
-		},
-	);
-	const selfUserInfoResult = data.result;
-	if (data.success && selfUserInfoResult) {
-		if (props.appSettingsStore)
-			props.appSettingsStore.authenticatorType = selfUserInfoResult.authenticatorType || "none";
-		if (props.selfUserInfoStore) {
-			props.selfUserInfoStore.isBootstrapDataReady = true; // 成功 fetch 用户信息时才能设为 true
-			props.selfUserInfoStore.isLoggedIn = true;
-			props.selfUserInfoStore.userInfo = data.result ?? {};
-		}
-	} else if (props.appSettingsStore && props.selfUserInfoStore)
-		await userLogout({ appSettingsStore: props.appSettingsStore, selfUserInfoStore: props.selfUserInfoStore });
-	return data;
-};
+export const getSelfUserInfo = (signal: AbortSignal) =>
+	$fetch<GetSelfUserInfoByUuidResponseDto>(`${USER_API_URI}/self`, {
+		method: "POST",
+		body: {},
+		credentials: "include",
+		signal,
+	});
 
 /**
- * 根据页面初始化标识获取展示数据。
- * 这些数据通常会被直接存放到 pinia 全局变量中，以供程序的其他部分使用。该函数不应多次调用。
- * @param props - 参数
- * @returns - 根据页面初始化标识获取展示数据的结果
+ * 根据页面初始化标识查询展示数据。
+ * @param request - 页面初始化标识。
+ * @returns 展示数据和主题设置。
  */
-export const getUserBootstrapDataByHint = async (
-	props: {
-		getUserBootstrapDataByHintRequest: GetUserBootstrapDataByHintRequestDto;
-		selfUserInfoStore: SelfUserInfoStoreType | undefined;
-		headerCookie: { cookie?: string | undefined } | undefined;
-	},
-): Promise<GetUserBootstrapDataByHintResponseDto> => {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
-	const data = await $fetch<GetUserBootstrapDataByHintResponseDto>(
-		`${USER_API_URI}/getUserBootstrapDataByHintController`,
-		{
-			method: "POST",
-			headers: props.headerCookie,
-			body: props.getUserBootstrapDataByHintRequest,
-			credentials: "include",
-		},
-	);
-	const selfUserInfoResult = data.result;
-	if (data.success && selfUserInfoResult && props.selfUserInfoStore) {
-		props.selfUserInfoStore.isBootstrapDataReady = true;
-		props.selfUserInfoStore.userInfo = selfUserInfoResult;
-	}
-	return data;
-};
+export const getUserBootstrapDataByHint = (request: GetUserBootstrapDataByHintRequestDto) =>
+	$fetch<GetUserBootstrapDataByHintResponseDto>(`${USER_API_URI}/getUserBootstrapDataByHintController`, {
+		method: "POST",
+		body: request,
+	});
 
 /**
  * 通过传入的 UID 获取一个用户的信息（已启用服务端渲染）
@@ -186,38 +138,18 @@ export const userExistsCheckByUID = async (userExistsCheckByUIDRequest: UserExis
 };
 
 /**
- * 校验用户 token 是否合法，同时可以验证用户是否已经登录
- * @returns - 用户信息
+ * 验证当前会话，不修改登录状态。
+ * @returns 会话校验结果。
  */
-export const checkUserToken = async (): Promise<CheckUserTokenResponseDto> => {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const result = await GET(`${USER_API_URI}/check`, { credentials: "include" }) as CheckUserTokenResponseDto;
-
-	const selfUserInfoStore = useSelfUserInfoStore();
-	if (result.success && result.userTokenOk)
-		selfUserInfoStore.isLoggedIn = true;
-	return result;
-};
+export const checkUserToken = async (): Promise<CheckUserTokenResponseDto> =>
+	await GET(`${USER_API_URI}/check`, { credentials: "include" }) as CheckUserTokenResponseDto;
 
 /**
- * 用户登出
- * @returns - 什么也不返回，但是会携带立即清除的 cookie 并覆盖原本的 cookie，同时将全局变量中的用户信息置空
+ * 请求后端登出并清除 Cookie。
+ * @returns 登出结果。
  */
-export async function userLogout(props: { appSettingsStore: AppSettingsStoreType | undefined; selfUserInfoStore: SelfUserInfoStoreType | undefined }): Promise<UserLogoutResponseDto> {
-	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const logoutResult = await GET(`${USER_API_URI}/logout`, { credentials: "include" }) as UserLogoutResponseDto;
-	if (logoutResult.success) {
-		if (props.appSettingsStore)
-			props.appSettingsStore.authenticatorType = "none";
-		if (props.selfUserInfoStore) {
-			props.selfUserInfoStore.isLoggedIn = false;
-			props.selfUserInfoStore.isBootstrapDataReady = false;
-			props.selfUserInfoStore.userInfo = {};
-		}
-	} else
-		console.error("ERROR", "Logout failed.", logoutResult);
-	return logoutResult;
-}
+export const userLogout = async (): Promise<UserLogoutResponseDto> =>
+	await GET(`${USER_API_URI}/logout`, { credentials: "include" }) as UserLogoutResponseDto;
 
 /**
  * 更新用户头像：获取用于用户上传头像的预签名 URL, 上传限时 60 秒
@@ -453,13 +385,7 @@ export const adminClearUserInfo = async (adminClearUserInfoRequest: AdminClearUs
 export const checkUserHave2FAByUUID = async (headerCookie: { cookie?: string | undefined }): Promise<CheckUserHave2FAResponseDto> => {
 	// NOTE: use { headers: headerCookie } to passing client-side cookies to backend API when SSR.
 	// TODO: use { credentials: "include" } to allow save/read cookies from cross-origin domains. Maybe we should remove it before deployment to production env.
-	const result = await $fetch(`${USER_API_URI}/checkUserHave2FAByUUID`, { headers: headerCookie, credentials: "include" });
-	const checkUserHave2FAResponse = result as CheckUserHave2FAResponseDto;
-	if (checkUserHave2FAResponse.success) {
-		const appSettings = useAppSettingsStore();
-		appSettings.authenticatorType = checkUserHave2FAResponse.type || "none";
-	}
-	return checkUserHave2FAResponse;
+	return await $fetch<CheckUserHave2FAResponseDto>(`${USER_API_URI}/checkUserHave2FAByUUID`, { headers: headerCookie, credentials: "include" });
 };
 
 /**

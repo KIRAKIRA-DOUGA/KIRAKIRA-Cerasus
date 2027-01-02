@@ -16,6 +16,7 @@
 	const { avatarSize, avatarGap, avatarMinLeft } = useScssVariables().numbers;
 	const img = useImage();
 	const selfUserInfoStore = useSelfUserInfoStore();
+	const syncTheme = useCookie<boolean | undefined>(COOKIE_KEY.isAllowSyncThemeSettings, { readonly: true });
 	const model = defineModel<boolean>();
 	type PageType = "login1" | "login2-2fa" | "login2-email" | "register1" | "register2" | "register3" | "forgot1" | "forgot2-email" | "forgot2-totp";
 	const currentPage = ref<PageType>("login1");
@@ -59,8 +60,6 @@
 			model.value = value;
 			avatarMovement.value = 0;
 			textPaddingLeft.value = 0;
-			if (isLoggingIn.value) useEvent("user:login", true);
-			if (isLoggingIn.value) selfUserInfoStore.isLoggedIn = true;
 			if (!value) selfUserInfoStore.tempHideAvatarFromSidebar = false;
 			isLoggingIn.value = false;
 			currentPage.value = "login1";
@@ -252,27 +251,33 @@
 			try {
 				isTryingLogin.value = true;
 				const loginResponse = await api.user.login(userLoginRequest);
-				isTryingLogin.value = false;
-
-				if (loginResponse.success && loginResponse.uid && loginResponse.token) {
+				if (loginResponse.success && loginResponse.uid !== undefined && loginResponse.token) {
+					if (!await selfUserInfoStore.startSession()) {
+						useToast(t("toast.get_current_logged_in_user_info_failed"), "error");
+						return;
+					}
+					const user = selfUserInfoStore.userInfo;
 					selfUserInfoStore.tempHideAvatarFromSidebar = true;
 
-					// 登录后，将用户设置存储到 cookie，然后调用 cookieBinding 从 cookie 中获取样式设置并追加到 dom 根节点
-					const userSettings = await api.user.getUserSettings();
-					saveUserSetting2BrowserCookieStore(userSettings);
-					cookieBinding();
-
-					// 加速获取用户头像以在动画中展示。
-					const userInfo = await api.user.getUserInfo({ uid: loginResponse.uid });
-					if (userInfo.success && userInfo.result?.avatar) {
-						// @ts-expect-error
-						// WARN: See https://github.com/nuxt/image/issues/2174
-						const src = img(userInfo.result.avatar, {}, { provider: environment.cloudflareImageProvider });
-						const response = await fetch(src, { priority: "high" });
-						const data = await response.blob();
-						avatarOnLoggingInBlobSrc.value = await fileToBlob(data);
+					// 主题和头像是可选的展示数据，加载失败不影响已验证的登录结果。
+					if (syncTheme.value !== false) {
+						const settings = await api.user.getUserSettings().catch(() => undefined);
+						if (settings?.success && user === selfUserInfoStore.userInfo) {
+							saveUserSetting2BrowserCookieStore(settings);
+							cookieBinding();
+						}
 					}
 
+					if (user.avatar && user === selfUserInfoStore.userInfo) {
+						// @ts-expect-error
+						// WARN: See https://github.com/nuxt/image/issues/2174
+						const src = img(user.avatar, {}, { provider: environment.cloudflareImageProvider });
+						const avatar = await fetch(src, { priority: "high" }).then(response => response.blob()).then(blob => fileToBlob(blob)).catch(() => undefined);
+						if (user === selfUserInfoStore.userInfo) avatarOnLoggingInBlobSrc.value = avatar;
+						else if (avatar) URL.revokeObjectURL(avatar);
+					}
+
+					if (user !== selfUserInfoStore.userInfo) return;
 					// NOTE: 触发用户登录事件，应当放在最后，等待上方的一系列业务逻辑执行完成之后在发送事件
 					useEvent("user:login", true);
 					isLoggingIn.value = true;
@@ -282,10 +287,11 @@
 				}
 			} catch {
 				useToast(t("toast.login_failed"), "error");
+			} finally {
+				isTryingLogin.value = false;
 			}
 		} else
 			useToast(t("validation.required.email_and_password"), "error");
-		isTryingLogin.value = false;
 	}
 
 	/**
@@ -371,7 +377,10 @@
 			const registrationResponse = await api.user.registration(userRegistrationRequest);
 
 			if (registrationResponse.success) { // 如果注册成功
-				await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore: useSelfUserInfoStore(), headerCookie: undefined }); // 根据注册时写入 Cookie 的 UUID 和 token 获取用户数据，完成自动登录
+				if (await selfUserInfoStore.startSession())
+					useEvent("user:login", true);
+				else
+					useToast(t("toast.get_current_logged_in_user_info_failed"), "error");
 				isTryingRegistration.value = false; // 停止注册按钮加载动画
 				open.value = false; // 关闭登录页
 				currentPage.value = "login1"; // 将登录页设为登录窗口默认页

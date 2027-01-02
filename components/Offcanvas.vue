@@ -35,13 +35,14 @@
 	}
 
 	const selfUserInfoStore = useSelfUserInfoStore();
+	const { displayUser } = storeToRefs(selfUserInfoStore);
 
 	/**
-	 * 点击用户头像事件。未登录时提示登录，已登录时导航到个人主页。
+	 * 点击用户头像事件。可定位公开主页时直接前往，否则提示登录。
 	 */
 	function onClickUser() {
 		shown.value = false;
-		if (!selfUserInfoStore.isLoggedIn) useEvent("app:requestLogin");
+		if (!displayUser.value) useEvent("app:requestLogin");
 		else to("/user");
 	}
 </script>
@@ -50,11 +51,11 @@
 	<Comp>
 		<div class="user">
 			<UserAvatar
-				v-tooltip:y="selfUserInfoStore.isLoggedIn ? selfUserInfoStore.userInfo.userNickname : $t('login')"
-				:avatar="selfUserInfoStore.isLoggedIn ? selfUserInfoStore.userInfo.avatar : undefined"
+				v-tooltip:y="displayUser ? displayUser.userNickname : $t('login')"
+				:avatar="displayUser?.avatar"
 				@click="onClickUser"
 			/>
-			<p class="nickname">{{ selfUserInfoStore.isLoggedIn ? selfUserInfoStore.userInfo.userNickname : $t("please_login") }}</p>
+			<p class="nickname">{{ displayUser ? displayUser.userNickname : $t("please_login") }}</p>
 			<p v-if="selfUserInfoStore.isLoggedIn" class="username">@{{ selfUserInfoStore.userInfo.username }}</p>
 			<p v-if="selfUserInfoStore.isLoggedIn && selfUserInfoStore.userInfo.signature" class="bio">{{ selfUserInfoStore.userInfo.signature }}</p>
 		</div>

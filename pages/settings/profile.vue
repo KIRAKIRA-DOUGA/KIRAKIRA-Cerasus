@@ -6,7 +6,6 @@
 
 	// const avatar = "/static/images/avatars/aira.webp";
 	const selfUserInfoStore = useSelfUserInfoStore();
-	const appSettingsStore = useAppSettingsStore();
 	const isAdmin = computed(() => !!selfUserInfoStore?.userInfo.roles?.includes("administrator"));
 	const isLoggedIn = computed(() => !!selfUserInfoStore?.isLoggedIn);
 
@@ -130,19 +129,6 @@
 	}
 
 	/**
-	 * 根据 Cookie 中的 UUID 和 token 获取本人的资料并同步到本地状态。
-	 * 服务端同时验证用户的 token。
-	 */
-	async function getSelfUserInfoController() {
-		try {
-			const headerCookie = useRequestHeaders(["cookie"]);
-			await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore, selfUserInfoStore, headerCookie });
-		} catch (error) {
-			console.error("无法获取用户信息，请尝试重新登录", error);
-		}
-	}
-
-	/**
 	 * 清除已经上传完成的图片，释放内存。
 	 */
 	function clearBlobUrl() {
@@ -181,7 +167,7 @@
 			try {
 				const updateOrCreateUserInfoResult = await api.user.updateOrCreateUserInfo(updateOrCreateUserInfoRequest);
 				if (updateOrCreateUserInfoResult.success) {
-					await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore, selfUserInfoStore, headerCookie: undefined });
+					await selfUserInfoStore.refreshSession();
 					newAvatarImageBlob.value = undefined;
 					useToast(t("toast.profile_updated"), "success");
 				} else
@@ -226,10 +212,9 @@
 			const updateOrCreateUserInfoResult = await api.user.updateOrCreateUserInfo(updateOrCreateUserInfoRequest);
 			if (updateOrCreateUserInfoResult.success) {
 				profile.birthday = undefined;
-				selfUserInfoStore.userInfo = { ...selfUserInfoStore.userInfo, ...updateOrCreateUserInfoRequest };
 				showClearProfileAlert.value = false;
 				useToast(t("toast.profile_updated"), "success");
-				await getSelfUserInfoController();
+				await selfUserInfoStore.refreshSession();
 			} else
 				useToast(t("toast.something_went_wrong"), "error");
 		} catch (error) {
@@ -249,9 +234,15 @@
 		if (!isLoggedIn.value || !isAdmin.value) return;
 		isRemovingUserAvatar.value = true;
 		try {
-			await api.user.updateOrCreateUserInfo({ avatar: "", username: selfUserInfoStore?.userInfo?.username });
+			const user = selfUserInfoStore.userInfo;
+			const result = await api.user.updateOrCreateUserInfo({ avatar: "", username: user.username });
+			if (user !== selfUserInfoStore.userInfo) return;
+			if (!result.success) {
+				useToast("移除头像失败", "error");
+				return;
+			}
 			useToast("头像已移除", "success");
-			if (selfUserInfoStore?.userInfo) selfUserInfoStore.userInfo.avatar = undefined;
+			user.avatar = undefined;
 			newAvatar.value = undefined;
 		} catch {
 			useToast("移除头像失败", "error");
@@ -273,13 +264,8 @@
 
 	useEventListener(userAvatarFileInput, "change", handleOpenAvatarCropper); // 监听头像文件变化事件
 
-	onMounted(async () => await getSelfUserInfoController());
 	onBeforeUnmount(clearBlobUrl); // 释放内存
-	watch(selfUserInfoStore, copyPiniaUserInfoToProfile); // 监听 Pinia 中的用户数据，一定发生改变，则拷贝到当前组件的响应式变量 "profile" 中
-	useListen("user:login", async loginStatus => { // 发生用户登录事件，请求最新用户信息，并修改 Pinia 中的用户数据，然后触发上方的监听
-		if (loginStatus)
-			await getSelfUserInfoController();
-	});
+	watch(() => selfUserInfoStore.userInfo, copyPiniaUserInfoToProfile);
 </script>
 
 <template>

@@ -74,7 +74,7 @@ export const getVideoByKvid = async (getVideoByKvidRequest: GetVideoByKvidReques
  * @returns 根据 UID 获取该用户上传的视频的请求响应结果
  */
 export const getVideoByUid = async (getVideoByUidRequest: GetVideoByUidRequestDto): Promise<GetVideoByUidResponseDto> => {
-	if (getVideoByUidRequest && getVideoByUidRequest.uid) {
+	if (getVideoByUidRequest?.uid !== undefined) {
 		const result = await $fetch<GetVideoByUidResponseDto>(`${VIDEO_API_URI}/user?uid=${getVideoByUidRequest.uid}`);
 		if (result)
 			return result;

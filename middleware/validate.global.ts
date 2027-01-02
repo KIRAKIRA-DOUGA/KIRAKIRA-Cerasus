@@ -33,12 +33,23 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
 			throw createError({ status: 404, data: { type: "video" } });
 	}
 	if (routeSlug[0] === "user") {
-		const uid = await getUserInfo(routeSlug[1]);
-		if (typeof uid === "bigint") {
-			if (!routeSlug[1] || routeSlug.length >= 3 && !to.name)
-				return navigate(`/user/${uid}`);
-		} else
+		if (!routeSlug[1]) {
+			// 无有效提示时保留 /user，由客户端拿到真实会话后定位主页。
+			const uid = useSelfUserInfoStore().displayUser?.uid;
+			if (uid !== undefined) return navigate(`/user/${uid}`);
+			return;
+		}
+		const uid = Number(routeSlug[1]);
+		if (!/^\d+$/.test(routeSlug[1]) || !Number.isSafeInteger(uid))
 			throw createError({ status: 404, data: { type: "user" } });
+		// /user/exists 不接受 UID 0，由主页的公开资料请求判断是否存在。
+		const nuxtApp = useNuxtApp();
+		if (uid !== 0 && !(environment.client && nuxtApp.isHydrating && nuxtApp.payload.serverRendered)) {
+			const { success, exists } = await api.user.userExistsCheckByUID({ uid });
+			if (!success || !exists) throw createError({ status: 404, data: { type: "user" } });
+		}
+		if (routeSlug.length >= 3 && !to.name)
+			return navigate(`/user/${uid}`);
 	}
 	if (routeSlug.at(-1) === MEDIA_INFO_MODULE_WASM)
 		return navigateTo(`/${MEDIA_INFO_MODULE_WASM}`);
@@ -89,35 +100,4 @@ async function checkKvid(kvidString: string): Promise<true | Error> {
 	} catch (e) {
 		return new Error("你输入的 KVID 不合法");
 	}
-}
-
-/**
- * 确认用户主页所属的公开 UID。访问自己的主页时先验证登录会话。
- * @param uid - 路由中的公开 UID，省略时查询当前登录用户
- * @returns 用户主页对应的 UID（bigint），查询失败时返回 Error。
- */
-async function getUserInfo(uid?: string) {
-	// 指定了 UID，打开该 UID 用户主页。
-	if (uid) {
-		let uidBigInt: bigint;
-		try {
-			uidBigInt = BigInt(uid);
-		} catch { return new Error(`你输入的 UID: ${uid} 不合法`); }
-		const uidNumber = Number(uidBigInt);
-		if (uidNumber.toString().includes("e")) return new Error(`你输入的 UID: ${uidBigInt} 超出琪露诺能理解的数值范围`);
-		const userInfoResult = await api.user.userExistsCheckByUID({ uid: uidNumber }); // TODO: UID 最好使用 string 或 bigint 存储，不要用 number 存储。
-		if (userInfoResult.success && userInfoResult.exists) return uidBigInt;
-		else return new Error(`你输入的 UID: ${uidBigInt} 用户不存在`);
-	}
-	// SSR 不会自动携带浏览器的 Cookie，由本人资料接口验证会话并返回主页 UID。
-	try {
-		const { success, result } = await api.user.getSelfUserInfo({
-			getSelfUserInfoRequest: undefined,
-			appSettingsStore: undefined,
-			selfUserInfoStore: undefined,
-			headerCookie: useRequestHeaders(["cookie"]),
-		});
-		if (success && result?.uid !== undefined) return BigInt(result.uid);
-		return new Error("你尚未登录，请登录后再试");
-	} catch { return new Error("你的登录信息已失效，请重新登录"); }
 }

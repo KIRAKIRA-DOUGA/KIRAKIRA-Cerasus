@@ -153,7 +153,7 @@
 		};
 		const updateUserEmailResult = await api.user.updateUserEmail(updateUserEmailRequest);
 		if (updateUserEmailResult.success) {
-			await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore, selfUserInfoStore, headerCookie: undefined });
+			await selfUserInfoStore.refreshSession();
 			useToast(t("toast.email_changed"), "success");
 			changeEmailStep.value = "closed";
 		} else
@@ -206,7 +206,7 @@
 			isChangingPassword.value = false;
 			showChangePassword.value = false;
 			useToast(t("toast.password_changed"), "success");
-			await api.user.userLogout({ appSettingsStore, selfUserInfoStore });
+			await selfUserInfoStore.logout();
 			useEvent("app:requestLogin");
 		} else
 			useToast(t("toast.something_went_wrong"), "error");
@@ -216,12 +216,12 @@
 	 * 通过 Cookie 中的 UUID 检查用户是否已开启 2FA 身份验证器
 	 */
 	async function checkUserHave2FAByUUID() {
-		const headerCookie = useRequestHeaders(["cookie"]);
-		checkUser2FAResult.value = await api.user.checkUserHave2FAByUUID(headerCookie);
-		if (checkUser2FAResult.value?.type)
-			categoryOf2FAComputed.value = checkUser2FAResult.value.type;
-		else
-			categoryOf2FAComputed.value = "none";
+		const { uid } = selfUserInfoStore.userInfo;
+		if (uid === undefined) return;
+		const result = await api.user.checkUserHave2FAByUUID({});
+		if (!result.success || uid !== selfUserInfoStore.userInfo.uid) return;
+		checkUser2FAResult.value = result;
+		appSettingsStore.authenticatorType = result.type || "none";
 	}
 
 	/**

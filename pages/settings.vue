@@ -41,7 +41,6 @@
 	const showDrawer = ref(false);
 
 	const selfUserInfoStore = useSelfUserInfoStore();
-	const appSettingsStore = useAppSettingsStore();
 	const isAdmin = computed(() => selfUserInfoStore.userInfo.roles?.includes("administrator"));
 	const isDevMode = toNewRef(isAdmin);
 	provide("isDevMode", isDevMode);
@@ -98,8 +97,7 @@
 	 * 登出。
 	 */
 	async function logout() {
-		const logoutResult = await api.user.userLogout({ appSettingsStore, selfUserInfoStore });
-		if (logoutResult.success) {
+		if (await selfUserInfoStore.logout()) {
 			const curPage = currentSettingsPage();
 			if (settings.general.findIndex(({ id }) => id === curPage) === -1)
 				navigate("/settings/appearance");
@@ -120,10 +118,11 @@
 	});
 	useHead({ title: htmlTitle });
 
-	watch(() => selfUserInfoStore.isBootstrapDataReady, () => {
-		if (environment.client && !selfUserInfoStore.isLoggedIn && settings.personal.some(setting => setting.id === currentSettingsRequested.value))
+	const isPersonalPage = computed(() => settings.personal.some(setting => setting.id === currentSettingsRequested.value));
+	watch([isPersonalPage, () => selfUserInfoStore.isSessionChecked, () => selfUserInfoStore.isLoggedIn], () => {
+		if (isPersonalPage.value && selfUserInfoStore.isSessionChecked && !selfUserInfoStore.isLoggedIn)
 			navigate("/settings/appearance");
-	});
+	}, { immediate: true });
 
 	onMounted(() => {
 		backgroundShown.value = backgroundImages.shown;
@@ -210,7 +209,12 @@
 				</header>
 
 				<div class="router-view">
-					<NuxtPage :transition="{ name: 'page-jump-in', mode: 'out-in' }" />
+					<NuxtPage
+						v-if="!isPersonalPage || selfUserInfoStore.isLoggedIn"
+						:key="isPersonalPage ? selfUserInfoStore.userInfo.uid : undefined"
+						:transition="{ name: 'page-jump-in', mode: 'out-in' }"
+					/>
+					<Button v-else-if="selfUserInfoStore.sessionFailed" @click="selfUserInfoStore.refreshSession()">{{ $t("click_to_refresh") }}</Button>
 				</div>
 			</div>
 		</main>

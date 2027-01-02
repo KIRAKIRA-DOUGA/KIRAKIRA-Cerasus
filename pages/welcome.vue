@@ -11,6 +11,7 @@
 	});
 
 	const { t } = useI18n();
+	const selfUserInfoStore = useSelfUserInfoStore();
 	useHead({ title: t("welcome.title", { kirakira: "KIRAKIRA☆DOUGA" }) });
 	const { next: _next } = useRoute().query;
 	const next = Array.isArray(_next) ?
@@ -59,12 +60,7 @@
 
 			const updateOrCreateUserInfoResult = await api.user.updateOrCreateUserInfo(updateOrCreateUserInfoRequest);
 			if (updateOrCreateUserInfoResult.success)
-				await api.user.getSelfUserInfo({
-					getSelfUserInfoRequest: undefined,
-					appSettingsStore: useAppSettingsStore(),
-					selfUserInfoStore: useSelfUserInfoStore(),
-					headerCookie: undefined,
-				});
+				await selfUserInfoStore.refreshSession();
 		} catch (error) {
 			useToast(t("toast.failed_to_update_user_info"), "error");
 			console.error("用户信息更新失败！", error);

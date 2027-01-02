@@ -1,5 +1,6 @@
 <script setup lang="ts">
 	const { t } = useI18n();
+	const self = useSelfUserInfoStore();
 
 	const props = defineProps<{
 		type?: "error" | "search";
@@ -30,16 +31,22 @@
 
 <template>
 	<Comp :class="{ error: type === 'error', page }">
-		<div v-if="icon || $slots.icon" class="icon-container">
-			<slot name="icon">
-				<Icon v-if="icon" :name="icon" />
+		<template v-if="needLogin && !self.isSessionChecked">
+			<Button v-if="self.sessionFailed" @click="self.refreshSession()">{{ t("click_to_refresh") }}</Button>
+			<ProgressRing v-else />
+		</template>
+		<template v-else>
+			<div v-if="icon || $slots.icon" class="icon-container">
+				<slot name="icon">
+					<Icon v-if="icon" :name="icon" />
+				</slot>
+			</div>
+			<p v-if="title" class="title">{{ title }}</p>
+			<p v-if="description" class="description">{{ description }}</p>
+			<slot name="actions">
+				<Button v-if="needLogin" @click="useEvent('app:requestLogin');">{{ t("login") }}</Button>
 			</slot>
-		</div>
-		<p v-if="title" class="title">{{ title }}</p>
-		<p v-if="description" class="description">{{ description }}</p>
-		<slot name="actions">
-			<Button v-if="needLogin" @click="useEvent('app:requestLogin');">{{ t("login") }}</Button>
-		</slot>
+		</template>
 	</Comp>
 </template>
 

@@ -51,7 +51,7 @@
 				{{ $t("user.join_time") }}
 			</SettingsChipItem>
 			<SettingsChipItem
-				v-if="selfUserInfoStore.userInfo.uid"
+				v-if="selfUserInfoStore.userInfo.uid !== undefined"
 				icon="fingerprint"
 				:details="selfUserInfoStore.isLoggedIn ? selfUserInfoStore.userInfo.uid : undefined"
 				trailingIcon="copy"
