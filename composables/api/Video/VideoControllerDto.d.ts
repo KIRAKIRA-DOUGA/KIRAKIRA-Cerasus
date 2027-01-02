@@ -56,8 +56,8 @@ export type UploadVideoRequestDto = {
 	pushToFeed: boolean;
 	/** 声明为原创 */
 	ensureOriginal: boolean;
-	/** 按显示顺序提交标签，上传接口只取 tagId */
-	videoTagList: Pick<VideoTag, "tagId">[];
+	/** 按显示顺序提交的标签 ID，无标签时传空数组。 */
+	videoTagIds: number[];
 };
 
 /**
@@ -290,7 +290,7 @@ export type GetVideoCoverUploadSignedUrlResponseDto = {
  */
 export type SearchVideoByVideoTagIdRequestDto = {
 	/** TAG ID */
-	tagId: UploadVideoRequestDto["videoTagList"][number]["tagId"][];
+	tagId: number[];
 };
 
 /**
