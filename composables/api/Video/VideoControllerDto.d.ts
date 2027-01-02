@@ -57,7 +57,7 @@ export type UploadVideoRequestDto = {
 	/** 声明为原创 */
 	ensureOriginal: boolean;
 	/** 按显示顺序提交的标签 ID，无标签时传空数组。 */
-	videoTagIds: number[];
+	videoTagIds: VideoTag["tagId"][];
 };
 
 /**
