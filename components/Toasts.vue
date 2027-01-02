@@ -3,8 +3,6 @@
 </docs>
 
 <script setup lang="ts">
-	import type { ToastEvent } from "composables/toast";
-
 	type ToastEventWithTimestamp = ToastEvent & {
 		timestamp: number;
 		icon: DeclaredIcons;
@@ -12,9 +10,9 @@
 	const toastList = reactive<ToastEventWithTimestamp[]>([]);
 	const TRANSLATE_VALUE = 50;
 	const icons = new Map<ToastEvent["severity"] | undefined, DeclaredIcons>([
-		["success", "check"],
-		["warning", "exclamation"],
-		["error", "close"],
+		["success", "check_circle"],
+		["warning", "warning"],
+		["error", "error"],
 		["info", "info"],
 		[undefined, "info"],
 	]);
@@ -82,7 +80,7 @@
 <style scoped lang="scss">
 	:comp {
 		@include flex-center;
-		z-index: 60;
+		z-index: $z-toast;
 		flex-direction: column;
 		width: 100%;
 		margin-top: 12px;
@@ -102,11 +100,19 @@
 				@include flex-center;
 				gap: 8px;
 				padding: 12px 16px;
-				text-align: justify;
 
 				.icon {
 					margin-left: -2px;
 					font-size: 24px;
+				}
+
+				> span {
+					white-space: pre-line;
+					text-align: start;
+
+					&:lang-justify {
+						text-align: justify;
+					}
 				}
 			}
 

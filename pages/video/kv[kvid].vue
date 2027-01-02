@@ -4,8 +4,12 @@
 	import { ScrollContainer } from "#components";
 
 	definePageMeta({
-		flatAppBar: true,
-		hideBottomNav: true,
+		layout: {
+			props: {
+				flatAppBar: true,
+				hideBottomNav: true,
+			},
+		},
 	});
 
 	const windowSize = useWindowSize();
@@ -19,7 +23,7 @@
 	const selectedTab = ref("info");
 	const transitionName = ref("page-jump-in");
 	const title = computed(() => videoDetails.value?.title ?? "");
-	const thumbnail = computed(() => videoDetails.value?.image || defaultThumbnail);
+	const thumbnail = computed(() => videoDetails.value?.image);
 	const currentLanguage = computed(getCurrentLocale); // 当前用户的语言
 	// const recommendations = ref<Videos200ResponseVideosInner[]>();
 
@@ -48,7 +52,7 @@
 				handleError(t("toast.video_request_failed"));
 
 			if (videoDataResponse.isBlocked)
-				navigateToErrorPage(404);
+				throw createError({ status: 404, data: { type: "video" } });
 
 			isBlockedByUploader.value = videoDataResponse.isBlockedByOther;
 			const videoData = videoDataResponse.video;
@@ -59,6 +63,10 @@
 					videoPart: videoData.videoPart ?? [],
 					title: videoData.title ?? "",
 					videoTagList: videoData.videoTagList ?? [],
+					videoUpvoteCount: videoData.videoUpvoteCount,
+					videoDownvoteCount: videoData.videoDownvoteCount,
+					userHasUpvoted: videoData.userHasUpvoted,
+					userHasDownvoted: videoData.userHasDownvoted,
 					uploaderInfo: videoData.uploaderInfo,
 					uploadDate: videoData.uploadDate,
 					videoId: kvid,
@@ -74,6 +82,15 @@
 
 	watch(() => kvid, fetchVideoData);
 	await fetchVideoData();
+
+	// 移动端切换标签会卸载详情和评论组件，保留尚未提交完成的选择。
+	provide(pendingCommentVotesKey, new Map());
+	const videoVote = useVote({
+		upvoteCount: videoDetails.value?.videoUpvoteCount ?? 0,
+		downvoteCount: videoDetails.value?.videoDownvoteCount ?? 0,
+		isUpvote: videoDetails.value?.userHasUpvoted ?? false,
+		isDownvote: videoDetails.value?.userHasDownvoted ?? false,
+	}, (direction, active) => api.video.setVideoVote({ videoId: kvid }, direction, active));
 
 	useHead({
 		title: title.value,
@@ -137,13 +154,14 @@
 					<div v-if="selectedTab === 'info' || !isMobileWidth" class="info">
 						<div class="left">
 							<CreationDetail
-								:date="new Date(videoDetails?.uploadDate!)"
-								:category="videoDetails?.videoCategory!"
-								:title="videoDetails?.title ?? ''"
-								:videoId="videoDetails?.videoId ?? NaN"
-								:copyright="(videoDetails?.copyright! as Copyright)"
-								:tags="videoDetails?.videoTagList.map(tag => getDisplayVideoTagWithCurrentLanguage(currentLanguage, tag)) ?? []"
-								:cover="videoDetails?.image"
+								v-if="videoDetails"
+								:vote="videoVote"
+								:date="new Date(videoDetails.uploadDate!)"
+								:category="videoDetails.videoCategory"
+								:title="videoDetails.title"
+								:copyright="(videoDetails.copyright as Copyright)"
+								:tags="videoDetails.videoTagList.map(tag => getDisplayVideoTagWithCurrentLanguage(currentLanguage, tag))"
+								:cover="videoDetails.image"
 							/>
 							<p class="description">
 								<Preserves>{{ videoDetails?.description }}</Preserves>

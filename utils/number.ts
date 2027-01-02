@@ -1,35 +1,4 @@
 /**
- * 标准化数字。拒绝傻逼科学计数法。
- * @param num - 数字。
- * @returns 标准化的数字。
- */
-export function normalizeNumber(num: number | bigint | string) {
-	let s = String(num);
-	const regexp = (num: string) => num.trim().toLowerCase().replaceAll("+", "").replaceAll(/(?<=e|-|^)0*|(?<=\.[^e]*)0*(?=e|$)/g, "").replace(/(?<=-|^)\./, "0.").replaceAll(/\.(?=e|$)/g, "");
-	s = regexp(s);
-	if (s.includes("e")) {
-		let [base, exp_str] = s.split("e");
-		const exp = +exp_str;
-		const move = (float: string, direct: number) => {
-			float += "";
-			let dot = float.indexOf(".");
-			if (dot === -1) dot = float.length;
-			dot = direct > 0 ? dot + 1 : dot - 1;
-			float = float.replace(".", "");
-			if (dot === float.length) void 0;
-			else if (dot > float.length) float += "0";
-			else if (dot === 0) float = "0." + float;
-			else float = float.slice(0, dot) + "." + float.slice(dot);
-			return float;
-		};
-		for (let i = 0; i < Math.abs(exp); i++) base = move(base, exp);
-		s = regexp(base);
-	}
-	if (s === "-" || s === "") s = "0";
-	return s;
-}
-
-/**
  * 数字转中文数字。
  * @param n - 数字。
  * @param upperCase - 是否以大写数字输出。
@@ -37,7 +6,7 @@ export function normalizeNumber(num: number | bigint | string) {
  * @returns 中文数字。
  */
 export function digitCase(n: number | bigint, upperCase: boolean = false, amountMode: boolean = false) {
-	let s = normalizeNumber(n);
+	let s = toPlain(n);
 	const fraction = ["角", "分", "厘", "毫", "丝", "忽", "微", "纤", "沙", "尘", "埃", "渺", "漠", "模糊", "逡巡", "须臾", "瞬息", "弹指", "刹那", "六德", "虚空", "清静", "阿赖耶", "阿摩罗", "涅槃寂静"];
 	const arabic = "0123456789";
 	const lower = "〇一二三四五六七八九元十百千万亿";

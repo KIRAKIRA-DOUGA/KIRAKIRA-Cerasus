@@ -298,6 +298,7 @@ export default {
 		drag_to_upload: "拖到嚟呢度去po嘢",
 		format_info: "支援MP4、WMV、WEBM等主流格式",
 	},
+	login_prompt: {},
 	publish: "投稿",
 	messages: "消息",
 	notification: "通知",
@@ -380,6 +381,7 @@ export default {
 		add: "添加",
 		apply: "套用",
 		reset: "重設",
+		clear: "清空",
 	},
 	loginwindow: {
 		login_welcome: "歡迎返嚟",
@@ -491,7 +493,10 @@ export default {
 	add_to_group: "加入分組",
 	navigation: {
 		back: "返回",
-		return_to_home: "去返主頁",
+		back_to_home: "去返主頁",
+	},
+	error: {
+		not_found: {},
 	},
 	other: "其它",
 	color_picker: "調色板",
@@ -577,7 +582,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "你確定要取消咗呢次upload？",
-		reset_profile: "你確定要重設你嘅個人資料？",
+		clear_profile: "真係要清空你嘅個人資料？（唔會移除頭像，清空咗就冇得還原）",
 		block_user: {},
 		hide_user: {},
 	},

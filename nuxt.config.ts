@@ -1,4 +1,4 @@
-// https://v3.nuxtjs.org/api/configuration/nuxt.config
+// https://nuxt.com/docs/5.x/api/nuxt-config
 
 import pomsky from "@pomsky-lang/unplugin";
 import defineAlias from "./helpers/alias";
@@ -7,6 +7,7 @@ import docsLoader from "./plugins/vite/docs";
 import vitePluginScssVariables from "./plugins/vite/scss-variables";
 import scssVariablesLoader from "./plugins/vite/scss-variables-loader";
 import devtoolsJson from "vite-plugin-devtools-json";
+import { autoImportConfig, autoVueComponent } from "./auto-import.config";
 /* import vueNestedSFC from "vite-plugin-vue-nested-sfc"; */
 type OriginalNuxtConfig = Parameters<typeof defineNuxtConfig>[0];
 type BroadNuxtConfig = OriginalNuxtConfig & Record<Exclude<string, keyof OriginalNuxtConfig>, object | string>; // 还敢报错吗？
@@ -37,16 +38,14 @@ export default defineNuxtConfig({
 		"@nuxtjs/i18n",
 		"@nuxt/image",
 		"@nuxt/icon",
-		"@nuxt/hints",
 		"@vueuse/nuxt",
 		"@chettapong/nuxt-lodash",
-		["@pinia/nuxt", {
-			autoImports: ["defineStore", "storeToRefs"],
-		}],
+		"@pinia/nuxt",
 		"pinia-plugin-persistedstate/nuxt",
 		"modules/theme/module.ts",
 		"modules/noscript/module.ts",
 		"modules/unsupported-browsers/module.ts",
+		["modules/auto-import-components/module.ts", autoVueComponent],
 		dev && "modules/components-globalized/module.ts",
 		"@nuxtjs/robots",
 		"@nuxtjs/sitemap",
@@ -81,7 +80,7 @@ export default defineNuxtConfig({
 		"styles/global.scss",
 		"styles/global-colors.scss",
 		"styles/elements/_index.scss",
-		"vue-virtual-scroller/dist/vue-virtual-scroller.css",
+		"vue-virtual-scroller/index.css",
 		"vue-cropper/dist/index.css",
 	],
 
@@ -104,29 +103,33 @@ export default defineNuxtConfig({
 				"@number-flow/vue",
 				"vue-audio-visual",
 				"vue-virtual-scroller",
+				"vue-directive-ripple",
 				"danmaku/dist/esm/danmaku.dom.js",
 				"qrcode.vue",
 				"shaka-player",
+				"@tiptap/core",
 				"@tiptap/vue-3",
 				"@tiptap/starter-kit",
-				"@tiptap/extension-underline",
 				"safe-regex",
 				"path-browserify-es",
 				"variable-name-conversion",
-				"temporal-polyfill",
+				"temporal-polyfill/full",
 				"@vueuse/gesture",
 				"mitt",
 				"tus-js-client",
 				"node-vibrant/worker",
-				"@vercel/analytics/nuxt",
-				"@nuxt/hints/runtime/hydration/component",
-				"@vue/devtools-kit",
+				"@vercel/analytics/nuxt/runtime",
+				"view-transitions-polyfill",
+				"smooth-value/vue",
+				"to-plain",
 			],
 			needsInterop: [
 				"mediainfo.js",
 			],
-			esbuildOptions: {
-				target: "esnext",
+			rolldownOptions: {
+				transform: {
+					target: "esnext",
+				},
 			},
 		},
 		vue: {
@@ -137,6 +140,7 @@ export default defineNuxtConfig({
 		},
 		build: {
 			target: "esnext",
+			cssMinify: "esbuild", // 禁用默认的 Lightning CSS 压缩代码，它处理 CSS 能力的问题比 ESBuild 更多。
 		},
 		worker: {
 			format: "es",
@@ -177,9 +181,7 @@ export default defineNuxtConfig({
 			"/api/staging/": {
 				target: "https://stg-rosales.kirafile.com",
 				changeOrigin: true,
-				cookieDomainRewrite: {
-					"kirafile.com": "localhost",
-				},
+				cookieDomainRewrite: "localhost",
 			},
 		},
 	},
@@ -192,6 +194,7 @@ export default defineNuxtConfig({
 	},
 
 	build: {
+		transpile: ["@vercel/analytics"],
 		vendor: [
 			"vue-cropper",
 		],
@@ -246,7 +249,7 @@ export default defineNuxtConfig({
 	},
 
 	image: {
-		format: ["avif", "webp"], // 只适用于 <NuxtImg>，对 <NuxtImg> 无效。
+		format: ["avif", "webp"], // 只适用于 <NuxtPicture>，对 <NuxtImg> 无效。
 		providers: {
 			cloudflareProd: {
 				name: "cloudflare-prod", // optional value to overrider provider name
@@ -305,12 +308,13 @@ export default defineNuxtConfig({
 			"classes",
 			"stores",
 		],
+		presets: autoImportConfig,
 	},
 
 	postcss: {
 		plugins: {
 			"./plugins/postcss/component-root": true,
-			"./plugins/postcss/any-hover": true,
+			"postcss-pseudo-hover": true,
 			"./plugins/postcss/lang-latin": true,
 			"postcss-combine-media-query": false,
 			"postcss-viewport-unit-fallback": true,
@@ -337,8 +341,8 @@ export default defineNuxtConfig({
 			name: "page-jump-in",
 			mode: "out-in",
 		},
-		rootId: "root",
-		teleportId: "popovers",
+		rootAttrs: { id: "root" },
+		teleportAttrs: { id: "popovers" },
 	},
 
 	runtimeConfig: {

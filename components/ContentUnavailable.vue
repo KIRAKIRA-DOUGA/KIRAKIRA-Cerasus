@@ -6,9 +6,11 @@
 		icon?: string;
 		title?: string;
 		description?: string;
+		needLogin?: boolean;
+		page?: boolean;
 	}>();
 
-	const icon = computed(() => props.icon ?? props.type ?? "info");
+	const icon = computed(() => props.icon ?? props.type ?? undefined);
 
 	const title = computed(() =>
 		props.title ?? (
@@ -27,10 +29,17 @@
 </script>
 
 <template>
-	<Comp :class="{ error: type === 'error' }">
-		<Icon :name="icon" />
+	<Comp :class="{ error: type === 'error', page }">
+		<div v-if="icon || $slots.icon" class="icon-container">
+			<slot name="icon">
+				<Icon v-if="icon" :name="icon" />
+			</slot>
+		</div>
 		<p v-if="title" class="title">{{ title }}</p>
 		<p v-if="description" class="description">{{ description }}</p>
+		<slot name="actions">
+			<Button v-if="needLogin" @click="useEvent('app:requestLogin');">{{ t("login") }}</Button>
+		</slot>
 	</Comp>
 </template>
 
@@ -48,13 +57,23 @@
 			color: c(red);
 		}
 
-		.icon {
-			font-size: 56px;
+		&.page {
+			height: 70vh;
+			transition: none;
 		}
+	}
 
-		.title {
-			font-size: 24px;
-			font-weight: bold;
-		}
+	.icon-container {
+		@include flex-center;
+		font-size: 64px;
+	}
+
+	.title {
+		font-size: 24px;
+		font-weight: bold;
+	}
+
+	button {
+		--appearance: secondary;
 	}
 </style>

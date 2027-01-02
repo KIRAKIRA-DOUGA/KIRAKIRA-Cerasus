@@ -108,6 +108,8 @@ export default {
 		edit_avatar: "点击更换头像",
 		update_avatar: "更新头像",
 		upload_avatar: "上传头像",
+		crop_avatar: "裁剪头像",
+		remove_own_avatar: "移除自己的头像",
 	},
 	traces: "印迹",
 	privacy: {
@@ -398,6 +400,12 @@ export default {
 		drag_to_upload: "拖到此处上传",
 		format_info: "支持MP4、WMV、WEBM等主流格式",
 	},
+	login_prompt: {
+		history: "登入以查看你的历史",
+		collections: "登入以收藏你喜欢的内容",
+		following_feed: "登入以查看你关注的所有动态",
+		upload: "登入以分享你的内容",
+	},
 	publish: "投稿",
 	messages: "消息",
 	notification: "通知",
@@ -484,6 +492,7 @@ export default {
 		add: "添加",
 		apply: "应用",
 		reset: "重设",
+		clear: "清空",
 	},
 	loginwindow: {
 		login_welcome: "欢迎回家",
@@ -499,7 +508,7 @@ export default {
 		forgot_info: "请输入你的邮箱。\n\n如果你的账号满足重置密码的条件，我们将会向你的邮箱发送一封包含验证码的邮件。",
 		reset_password_info: "请输入并务必牢记你的新密码。",
 		reset_password_totp_warning: "你的账号开启了动态令牌双重验证，暂不支持自助找回密码。\n如需找回密码，请联系管理员。",
-		login_totp_info: "账号已启用双重验证，请输入动态令牌以继续。\n如果不能访问你的身份验证设备，请使用备份码或恢复码登录。\n注意：使用恢复码登录后，你的账号将禁用双重验证。",
+		login_totp_info: "账号已启用双重验证，请输入动态令牌以继续。\n如果不能访问你的身份验证设备，请使用备份码或恢复码登入。\n注意：使用恢复码登入后，你的账号将禁用双重验证。",
 		login_email_info: "邮箱双重验证已在账号上启用，验证码已发送到你的邮箱。\n若未收到验证码，请检查垃圾邮件。",
 	},
 	welcome: {
@@ -603,7 +612,14 @@ export default {
 	add_to_group: "加入分组",
 	navigation: {
 		back: "返回",
-		return_to_home: "返回首页",
+		back_to_home: "返回首页",
+	},
+	error: {
+		not_found: {
+			page: "找不到页面",
+			user: "找不到用户",
+			video: "找不到视频",
+		},
 	},
 	other: "其它",
 	color_picker: "调色板",
@@ -629,7 +645,7 @@ export default {
 		failed_to_disable_cookies: "禁用Cookie失败！",
 		duplicate_tags: "标签重复！",
 		no_language_selected: "请先选择语言！",
-		get_current_logged_in_user_info_failed: "获取当前登录用户信息失败！请重新登录",
+		get_current_logged_in_user_info_failed: "获取当前登入用户信息失败！请重新登入",
 		comment_delete_success: "评论已删除~",
 		uploaded: "已上传~",
 		upload_failed: "上传失败！",
@@ -699,7 +715,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "真的要取消本次上传吗？",
-		reset_profile: "真的要重置你的资料吗？",
+		clear_profile: "确定要清空你的个人资料吗？（不会移除头像，此操作不可恢复）",
 		block_user: {
 			title: "真的要屏蔽该用户吗？",
 			ok: "确认屏蔽",
@@ -758,11 +774,11 @@ export default {
 			step_enter_code: "输入验证码",
 			step_enter_code_description: "扫描二维码后，你的身份验证器应用中会生成一个动态令牌。\n请在下方输入动态令牌，并在倒计时结束前点击确定按钮。",
 			step_save: "保存备份码和恢复码",
-			step_save_description: "请将它们保存在一个安全的位置。每个备份码或恢复码只能使用一次，离开此页面后将不再显示。如果你无法使用你的身份验证器，你可以使用这些代码登录。",
+			step_save_description: "请将它们保存在一个安全的位置。每个备份码或恢复码只能使用一次，离开此页面后将不再显示。如果你无法使用你的身份验证器，你可以使用这些代码登入。",
 			backup_code: "备份码",
 			backup_code_description: "可以用作动态令牌的替代品。",
 			recovery_code: "恢复码",
-			recovery_code_description: "不仅可以用作动态令牌的替代品，还将在登录时禁用双重验证。",
+			recovery_code_description: "不仅可以用作动态令牌的替代品，还将在登入时禁用双重验证。",
 			download: "下载代码",
 		},
 		remove_totp: {

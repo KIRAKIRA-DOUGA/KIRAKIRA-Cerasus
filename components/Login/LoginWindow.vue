@@ -3,7 +3,9 @@
 </docs>
 
 <script setup lang="ts">
+	import { validateUsernameAndNickname } from "components/Settings/SettingsUserProfile.vue";
 	import makeUsername from "pomsky/username.pom";
+
 	const props = defineProps<{
 		/** 已打开，单向绑定使用。 */
 		open?: boolean;
@@ -12,6 +14,7 @@
 	const { t } = useI18n();
 
 	const { avatarSize, avatarGap, avatarMinLeft } = useScssVariables().numbers;
+	const img = useImage();
 	const selfUserInfoStore = useSelfUserInfoStore();
 	const model = defineModel<boolean>();
 	type PageType = "login1" | "login2-2fa" | "login2-email" | "register1" | "register2" | "register3" | "forgot1" | "forgot2-email" | "forgot2-totp";
@@ -28,13 +31,13 @@
 	const loginAnimationText = ref<HTMLDivElement>();
 	const avatarMovement = ref(0);
 	const textPaddingLeft = ref(0);
-	const _isLogining = ref(false);
-	const isLogining = computed({
-		get: () => _isLogining.value,
+	const _isLoggingIn = ref(false);
+	const isLoggingIn = computed({
+		get: () => _isLoggingIn.value,
 		set: async value => {
 			if (value) updateAvatarMovement();
 			await nextTick();
-			_isLogining.value = value;
+			_isLoggingIn.value = value;
 			if (value) closeLater();
 		},
 	});
@@ -56,15 +59,22 @@
 			model.value = value;
 			avatarMovement.value = 0;
 			textPaddingLeft.value = 0;
-			if (isLogining.value) useEvent("user:login", true);
-			if (isLogining.value) selfUserInfoStore.isLogined = true;
+			if (isLoggingIn.value) useEvent("user:login", true);
+			if (isLoggingIn.value) selfUserInfoStore.isLoggedIn = true;
 			if (!value) selfUserInfoStore.tempHideAvatarFromSidebar = false;
-			isLogining.value = false;
+			isLoggingIn.value = false;
 			currentPage.value = "login1";
 		},
 	});
 	const loginWindow = refComp();
 	const isInvalidUserEmail = computed(() => !!email.value && isInvalidEmail(email.value)); // NOTE: 当 email 为空时不显示错误，只是为了美观
+	const avatarOnLoggingInBlobSrc = ref<string>();
+	const clearAvatarOnLoggingInBlobSrc = () => {
+		if (avatarOnLoggingInBlobSrc.value) {
+			URL.revokeObjectURL(avatarOnLoggingInBlobSrc.value);
+			avatarOnLoggingInBlobSrc.value = undefined;
+		}
+	};
 
 	const isCheckingUsername = ref(false);
 	const validChar = makeUsername();
@@ -82,7 +92,7 @@
 	const FORGOT_PASSWORD_BUSINESS_NAME = "forgot-password";
 
 	const timeouts = useSendVerificationCodeTimeoutStoreObject(); // 验证码倒计时
-	const isLoginTimeouted = computed(() => {
+	const isLoginTimeout = computed(() => {
 		if (LOGIN_BUSINESS_NAME in timeouts.timeouts)
 			return timeouts.timeouts[LOGIN_BUSINESS_NAME].isTimeouted;
 		else
@@ -94,7 +104,7 @@
 		else
 			return 0;
 	});
-	const isRegistrationTimeouted = computed(() => {
+	const isRegistrationTimeout = computed(() => {
 		if (REGISTRATION_BUSINESS_NAME in timeouts.timeouts)
 			return timeouts.timeouts[REGISTRATION_BUSINESS_NAME].isTimeouted;
 		else
@@ -106,7 +116,7 @@
 		else
 			return 0;
 	});
-	const isForgotPasswordTimeouted = computed(() => {
+	const isForgotPasswordTimeout = computed(() => {
 		if (FORGOT_PASSWORD_BUSINESS_NAME in timeouts.timeouts)
 			return timeouts.timeouts[FORGOT_PASSWORD_BUSINESS_NAME].isTimeouted;
 		else
@@ -230,6 +240,7 @@
 	 * 登录账户，其二。
 	 */
 	async function loginUser() {
+		clearAvatarOnLoggingInBlobSrc();
 		if (password.value && email.value) {
 			const passwordHash = await generateHash(password.value);
 			const userLoginRequest: UserLoginRequestDto = {
@@ -251,9 +262,20 @@
 					saveUserSetting2BrowserCookieStore(userSettings);
 					cookieBinding();
 
+					// 加速获取用户头像以在动画中展示。
+					const userInfo = await api.user.getUserInfo({ uid: loginResponse.uid });
+					if (userInfo.success && userInfo.result?.avatar) {
+						// @ts-expect-error
+						// WARN: See https://github.com/nuxt/image/issues/2174
+						const src = img(userInfo.result.avatar, {}, { provider: environment.cloudflareImageProvider });
+						const response = await fetch(src, { priority: "high" });
+						const data = await response.blob();
+						avatarOnLoggingInBlobSrc.value = await fileToBlob(data);
+					}
+
 					// NOTE: 触发用户登录事件，应当放在最后，等待上方的一系列业务逻辑执行完成之后在发送事件
 					useEvent("user:login", true);
-					isLogining.value = true;
+					isLoggingIn.value = true;
 				} else {
 					useToast(t("toast.login_failed"), "error", 5000);
 					if (loginResponse.passwordHint) useToast(`${t("password.hint")}: ${loginResponse.passwordHint}`, "info", 10000);
@@ -270,30 +292,13 @@
 	 * 用户注册，其一。
 	 */
 	async function checkUsernameAndJumpNextPage() {
-		if (!username.value && username.value.length <= 0) {
-			useToast(t("validation.required.username"), "error");
-			return;
-		}
-
-		if (username.value.length > 200) {
-			useToast(t("validation.too_long.username"), "error");
-			return;
-		}
-
-		if (nickname.value?.length > 200) {
-			useToast(t("validation.too_long.nickname"), "error");
-			return;
-		}
 		isCheckingUsername.value = true;
-		const checkUsernameRequest: CheckUsernameRequestDto = {
-			username: username.value,
-		};
-		const checkUsernameResult = await api.user.checkUsername(checkUsernameRequest);
-		if (checkUsernameResult.success && checkUsernameResult.isAvailableUsername)
-			currentPage.value = "register2";
-		else
-			useToast(t("validation.username_invalid_or_taken"), "warning", 5000);
-		isCheckingUsername.value = false;
+		try {
+			if (await validateUsernameAndNickname(username, nickname, t))
+				currentPage.value = "register2";
+		} finally {
+			isCheckingUsername.value = false;
+		}
 	}
 
 	const PASSWORD_HINT_DO_NOT_ALLOW_INCLUDES_PASSWORD = t("validation.invalid_format.password_hint_include_password");
@@ -366,7 +371,7 @@
 			const registrationResponse = await api.user.registration(userRegistrationRequest);
 
 			if (registrationResponse.success) { // 如果注册成功
-				await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore: useSelfUserInfoStore(), headerCookie: undefined }); // 根据获取到的用户 UID 和 Token 获取用户数据，相当于自动登录
+				await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore: useSelfUserInfoStore(), headerCookie: undefined }); // 根据注册时写入 Cookie 的 UUID 和 token 获取用户数据，完成自动登录
 				isTryingRegistration.value = false; // 停止注册按钮加载动画
 				open.value = false; // 关闭登录页
 				currentPage.value = "login1"; // 将登录页设为登录窗口默认页
@@ -482,13 +487,17 @@
 	 * 稍后关闭。
 	 */
 	async function closeLater() {
-		await nextTick();
-		if (!loginWindow.value) return;
-		const finishes = loginWindow.value.getAnimations().map(animation => animation.finished);
 		try {
-			await Promise.all(finishes);
-		} catch { return; }
-		open.value = false;
+			await nextTick();
+			if (!loginWindow.value) return;
+			const finishes = loginWindow.value.getAnimations().map(animation => animation.finished);
+			try {
+				await Promise.all(finishes);
+			} catch { return; }
+			open.value = false;
+		} finally {
+			clearAvatarOnLoggingInBlobSrc();
+		}
 	}
 
 	const passwordHintInvalidText = ref<string | boolean>();
@@ -508,173 +517,170 @@
 </script>
 
 <template>
-	<Mask v-model="open" position="center" :zIndex="40">
-		<Transition>
-			<Comp
-				v-if="open"
-				ref="loginWindow"
-				:class="[
-					currentPage,
-					{
-						'move-left': coverMoveLeft,
-						logining: isLogining,
-					},
-				]"
-				role="dialog"
-				aria-modal="true"
-				:aria-label="currentPage"
-				:style="{
-					'--avatar-movement': avatarMovement + 'px',
-					'--text-padding-left': textPaddingLeft + 'px',
-				}"
-			>
+	<Comp
+		v-if="open"
+		ref="loginWindow"
+		:class="[
+			currentPage,
+			{
+				'move-left': coverMoveLeft,
+				'logging-in': isLoggingIn,
+			},
+		]"
+		role="dialog"
+		aria-modal="true"
+		:aria-label="currentPage"
+		:style="{
+			'--avatar-movement': avatarMovement + 'px',
+			'--text-padding-left': textPaddingLeft + 'px',
+		}"
+	>
 
-				<div class="main left">
-					<!-- 登录 其一 Login #1 -->
-					<div class="login1">
-						<HeadingGroup :name="$t('login')" englishName="Login" />
-						<form class="form">
-							<TextBox
-								v-model="email"
-								type="email"
-								:placeholder="$t('email_address')"
-								icon="email"
-								:invalid="isInvalidUserEmail"
-								autoComplete="username"
-								@keyup.enter="check2FA"
-							/>
-							<TextBox
-								v-model="password"
-								type="password"
-								:placeholder="$t('password.title')"
-								icon="lock"
-								autoComplete="current-password"
-								@keyup.enter="check2FA"
-							/>
-							<div class="button login-button-placeholder">
-								<Button
-									class="button login-button button-block"
-									:loading="isChecking2FA"
-									:disabled="isChecking2FA || selfUserInfoStore.isLogined || !isLoginTimeouted"
-									@click="check2FA"
-								>
-									{{ isLoginTimeouted ? "Link Start!" : `Link Start! (${loginTimeoutCountdown})` }}
-								</Button>
-							</div>
-						</form>
-						<div class="action margin-left-inset margin-right-inset">
-							<Button @click="currentPage = 'forgot1'">{{ $t("loginwindow.login_to_forgot") }}</Button>
-							<Button @click="currentPage = 'register1'">{{ $t("loginwindow.login_to_register") }}</Button>
-						</div>
+		<div class="main left">
+			<!-- 登录 其一 Login #1 -->
+			<div class="login1">
+				<HeadingGroup :name="$t('login')" englishName="Login" />
+				<form @submit.prevent="check2FA">
+					<TextBox
+						v-model="email"
+						type="email"
+						:placeholder="$t('email_address')"
+						icon="email"
+						:invalid="isInvalidUserEmail"
+						autoComplete="username"
+					/>
+					<TextBox
+						v-model="password"
+						type="password"
+						:placeholder="$t('password.title')"
+						icon="lock"
+						autoComplete="current-password"
+					/>
+					<div class="button login-button-placeholder">
+						<Button
+							type="submit"
+							class="button login-button button-block"
+							:loading="isChecking2FA"
+							:disabled="isChecking2FA || selfUserInfoStore.isLoggedIn || !isLoginTimeout"
+						>
+							{{ isLoginTimeout ? "Link Start!" : `Link Start! (${loginTimeoutCountdown})` }}
+						</Button>
 					</div>
-
-					<!-- 登录 其二点一 Login #2.1 -->
-					<div class="login2-2fa">
-						<HeadingGroup :name="$t('login')" englishName="Login" />
-						<span><Preserves>{{ $t("loginwindow.login_totp_info") }}</Preserves></span>
-						<form class="form">
-							<TextBox
-								v-model="clientOtp"
-								type="text"
-								:placeholder="$t('totp_verification_code')"
-								icon="lock"
-								:invalid="isInvalidUserEmail"
-								autoComplete="off"
-								@keyup.enter="loginUser"
-							/>
-							<div class="button login-button-placeholder">
-								<Button class="button login-button button-block" :loading="isTryingLogin" :disabled="isTryingLogin || selfUserInfoStore.isLogined" @click="loginUser">Link Start!</Button>
-							</div>
-						</form>
-						<div class="action margin-left-inset margin-right-inset">
-							<Button @click="currentPage = 'login1'">{{ $t("navigation.back") }}</Button>
-							<Button>{{ $t("need_help") }}</Button>
-						</div>
-					</div>
-					<!-- 登录 其二点二 Login #2.2 -->
-					<div class="login2-email">
-						<HeadingGroup :name="$t('login')" englishName="Login" />
-						<span>{{ $t("loginwindow.login_email_info") }}</span>
-						<form class="form">
-							<TextBox
-								v-model="loginVerificationCode"
-								type="text"
-								:placeholder="$t('verification_code')"
-								icon="lock"
-								:invalid="isInvalidUserEmail"
-								autoComplete="off"
-								@keyup.enter="loginUser"
-							/>
-							<div class="button login-button-placeholder">
-								<Button class="button login-button button-block" :loading="isTryingLogin" :disabled="isTryingLogin || selfUserInfoStore.isLogined" @click="loginUser">Link Start!</Button>
-							</div>
-						</form>
-						<div class="action margin-left-inset margin-right-inset">
-							<Button @click="currentPage = 'login1'">{{ $t("navigation.back") }}</Button>
-							<Button>{{ $t("need_help") }}</Button>
-						</div>
-					</div>
+				</form>
+				<div class="action margin-left-inset margin-right-inset">
+					<Button @click="currentPage = 'forgot1'">{{ $t("loginwindow.login_to_forgot") }}</Button>
+					<Button @click="currentPage = 'register1'">{{ $t("loginwindow.login_to_register") }}</Button>
 				</div>
+			</div>
 
-				<div class="main right">
-					<!-- 注册 其一 Register #1 -->
-					<div class="register1">
-						<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
-						<div class="form textbox-with-span">
-							<span>{{ $t("user.username_nickname_requirements") }}</span>
-							<div>
-								<TextBox
-									ref="nameTextBox"
-									v-model="username"
-									:placeholder="$t('user.username')"
-									size="large"
-									icon="person"
-									required
-									:pattern="validChar"
-									:maxLength="20"
-								/>
-								<span>{{ $t("user.username_requirements_unique") }}</span>
-							</div>
-							<div>
-								<TextBox
-									ref="nameTextBox"
-									v-model="nickname"
-									:placeholder="$t('user.nickname')"
-									size="large"
-									icon="person"
-									:pattern="validChar"
-									:maxLength="20"
-								/>
-							</div>
-						</div>
-						<div class="action margin-left-inset">
-							<Button @click="currentPage = 'login1'">{{ $t("loginwindow.register_to_login") }}</Button>
-							<Button icon="arrow_right" class="button icon-behind" :loading="isCheckingUsername" :disabled="isCheckingUsername" @click="checkUsernameAndJumpNextPage">{{ $t("step.next") }}</Button>
-						</div>
+			<!-- 登录 其二点一 Login #2.1 -->
+			<div class="login2-2fa">
+				<HeadingGroup :name="$t('login')" englishName="Login" />
+				<span><Preserves>{{ $t("loginwindow.login_totp_info") }}</Preserves></span>
+				<form @submit.prevent="loginUser">
+					<TextBox
+						v-model="clientOtp"
+						type="text"
+						:placeholder="$t('totp_verification_code')"
+						icon="lock"
+						:invalid="isInvalidUserEmail"
+						autoComplete="one-time-code"
+					/>
+					<div class="button login-button-placeholder">
+						<Button type="submit" class="button login-button button-block" :loading="isTryingLogin" :disabled="isTryingLogin || selfUserInfoStore.isLoggedIn">Link Start!</Button>
 					</div>
+				</form>
+				<div class="action margin-left-inset margin-right-inset">
+					<Button @click="currentPage = 'login1'">{{ $t("navigation.back") }}</Button>
+					<Button>{{ $t("need_help") }}</Button>
+				</div>
+			</div>
+			<!-- 登录 其二点二 Login #2.2 -->
+			<div class="login2-email">
+				<HeadingGroup :name="$t('login')" englishName="Login" />
+				<span>{{ $t("loginwindow.login_email_info") }}</span>
+				<form @submit.prevent="loginUser">
+					<TextBox
+						v-model="loginVerificationCode"
+						type="text"
+						:placeholder="$t('verification_code')"
+						icon="lock"
+						:invalid="isInvalidUserEmail"
+						autoComplete="one-time-code"
+					/>
+					<div class="button login-button-placeholder">
+						<Button type="submit" class="button login-button button-block" :loading="isTryingLogin" :disabled="isTryingLogin || selfUserInfoStore.isLoggedIn">Link Start!</Button>
+					</div>
+				</form>
+				<div class="action margin-left-inset margin-right-inset">
+					<Button @click="currentPage = 'login1'">{{ $t("navigation.back") }}</Button>
+					<Button>{{ $t("need_help") }}</Button>
+				</div>
+			</div>
+		</div>
 
-					<!-- 注册 其二 Register #2 -->
-					<div class="register2">
-						<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
-						<div class="form">
-							<TextBox
-								v-model="email"
-								type="email"
-								:placeholder="$t('email_address')"
-								icon="email"
-								:invalid="isInvalidUserEmail"
-								:required="true"
-								autoComplete="email"
-							/>
-							<TextBox
-								v-model="password"
-								type="password"
-								:placeholder="$t('password.title')"
-								icon="lock"
-								:required="true"
-								autoComplete="new-password"
-							/>
-							<!-- <TextBox
+		<div class="main right">
+			<!-- 注册 其一 Register #1 -->
+			<div class="register1">
+				<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
+				<form class="textbox-with-span" @submit.prevent="checkUsernameAndJumpNextPage">
+					<span>{{ $t("user.username_nickname_requirements") }}</span>
+					<div>
+						<TextBox
+							ref="nameTextBox"
+							v-model="username"
+							:placeholder="$t('user.username')"
+							size="large"
+							icon="person"
+							required
+							:pattern="validChar"
+							:maxLength="20"
+							autoComplete="off"
+						/>
+						<span>{{ $t("user.username_requirements_unique") }}</span>
+					</div>
+					<div>
+						<TextBox
+							ref="nameTextBox"
+							v-model="nickname"
+							:placeholder="$t('user.nickname')"
+							size="large"
+							icon="person"
+							:pattern="validChar"
+							:maxLength="20"
+							autoComplete="off"
+						/>
+					</div>
+					<button type="submit" hidden></button>
+				</form>
+				<div class="action margin-left-inset">
+					<Button @click="currentPage = 'login1'">{{ $t("loginwindow.register_to_login") }}</Button>
+					<Button icon="arrow_right" class="button icon-behind" :loading="isCheckingUsername" :disabled="isCheckingUsername" @click="checkUsernameAndJumpNextPage">{{ $t("step.next") }}</Button>
+				</div>
+			</div>
+
+			<!-- 注册 其二 Register #2 -->
+			<div class="register2">
+				<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
+				<form @submit.prevent="checkAndJumpNextPage">
+					<TextBox
+						v-model="email"
+						type="email"
+						:placeholder="$t('email_address')"
+						icon="email"
+						:invalid="isInvalidUserEmail"
+						:required="true"
+						autoComplete="email"
+					/>
+					<TextBox
+						v-model="password"
+						type="password"
+						:placeholder="$t('password.title')"
+						icon="lock"
+						:required="true"
+						autoComplete="new-password"
+					/>
+					<!-- <TextBox
 								v-model="passwordHint"
 								type="text"
 								:placeholder="t.password.hint"
@@ -682,147 +688,152 @@
 								:invalid="passwordHintInvalidText"
 								@input="checkPasswordHintIncludesPassword"
 							/> -->
-							<TextBox
-								v-model="invitationCode"
-								type="text"
-								:placeholder="$t('invitation_code')"
-								icon="gift"
-								:required="true"
-								:invalid="invitationCodeInvalidText"
-							/>
-						</div>
-						<div class="action margin-left-inset">
-							<Button icon="arrow_left" class="button" @click="currentPage = 'register1'">{{ $t("step.previous") }}</Button>
-							<Button icon="arrow_right" class="button icon-behind" :loading="isCheckingEmail" :disabled="isCheckingEmail" @click="checkAndJumpNextPage">{{ $t("step.next") }}</Button>
-						</div>
-					</div>
-
-					<!-- 注册 其三 Register #3 -->
-					<div class="register3">
-						<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
-						<div class="form">
-							<div><Preserves>{{ $t("loginwindow.register_email_sent_info") }}</Preserves></div>
-							<SendVerificationCode v-model="registrationVerificationCode" :email="email" :verificationCodeFor="REGISTRATION_BUSINESS_NAME" />
-							<TextBox
-								v-model="confirmPassword"
-								type="password"
-								:placeholder="$t('password.retype')"
-								icon="lock"
-								:required="true"
-								autoComplete="current-password"
-							/>
-						</div>
-						<div class="action margin-left-inset">
-							<Button icon="arrow_left" class="button" @click="currentPage = 'register2'">{{ $t("step.previous") }}</Button>
-							<Button icon="arrow_right" class="button icon-behind" :loading="isTryingRegistration" :disabled="isTryingRegistration" @click="registerUser">{{ $t("step.next") }}</Button>
-						</div>
-					</div>
-
-					<!-- 忘记密码 其一 Forgot Password #1 -->
-					<div class="forgot1">
-						<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
-						<div class="form">
-							<div><Preserves>{{ $t("loginwindow.forgot_info") }}</Preserves></div>
-							<TextBox
-								v-model="email"
-								type="email"
-								:placeholder="$t('email_address')"
-								icon="email"
-								:invalid="isInvalidUserEmail"
-								@keyup.enter="jump2ResetPasswordPage"
-							/>
-						</div>
-						<div class="action margin-left-inset">
-							<Button icon="arrow_left" @click="currentPage = 'login1'">{{ $t("loginwindow.forgot_to_login") }}</Button>
-							<Button
-								icon="arrow_right"
-								class="icon-behind"
-								@click="jump2ResetPasswordPage"
-								:loading="isChecking2FA || isSendingForgotPasswordVerificationCode"
-								:disabled="isChecking2FA || isSendingForgotPasswordVerificationCode || !isForgotPasswordTimeouted"
-							>{{ isForgotPasswordTimeouted ? $t("step.next") : `${$t("step.next")} (${forgotPasswordTimeoutCountdown})` }}</Button>
-						</div>
-					</div>
-
-					<!-- 重设密码 其二点一 Forgot Passsword (Email) #2.1 -->
-					<div class="forgot2-email">
-						<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
-						<div class="form">
-							<div><Preserves>{{ $t("loginwindow.reset_password_info") }}</Preserves></div>
-							<TextBox
-								v-model="resetPasswordVerificationCode"
-								type="text"
-								:placeholder="$t('verification_code')"
-								:required="true"
-								icon="verified"
-							/>
-							<TextBox
-								v-model="newPassword"
-								type="password"
-								:placeholder="$t('password.title')"
-								:required="true"
-								icon="lock"
-							/>
-							<TextBox
-								v-model="confirmNewPassword"
-								type="password"
-								:placeholder="$t('password.retype')"
-								:required="true"
-								icon="lock"
-							/>
-						</div>
-						<div class="action margin-left-inset">
-							<Button icon="arrow_left" class="secondary" @click="currentPage = 'forgot1'">{{ $t("loginwindow.resent_verification_code") }}</Button>
-							<Button icon="check" class="button icon-behind" @click="resetPassword" :loading="isResetPassword" :disabled="isResetPassword">{{ $t("step.finish") }}</Button>
-						</div>
-					</div>
-
-					<!-- 重设密码 其二点二 Forgot Passsword (Totp) #2.2 -->
-					<div class="forgot2-totp">
-						<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
-						<div class="form">
-							<div><Preserves>{{ $t("loginwindow.reset_password_totp_warning") }}</Preserves></div>
-						</div>
-						<div class="action margin-left-inset">
-							<Button icon="arrow_left" class="secondary" @click="currentPage = 'login1'">{{ $t("loginwindow.back_to_login") }}</Button>
-							<Button icon="link" class="button" @click="jump2GitHub">{{ $t("platform.github") }}</Button>
-						</div>
-					</div>
-
-					<div class="register-title">
-						<HeadingGroup :name="$t('register')" englishName="Register" />
-					</div>
-					<div class="forgot-title">
-						<HeadingGroup :name="currentPage === 'forgot1' ? $t('loginwindow.forgot_title') : $t('loginwindow.reset_title')" :englishName="currentPage === 'forgot1' ? 'forgot' : 'reset'" />
-					</div>
+					<TextBox
+						v-model="invitationCode"
+						type="text"
+						:placeholder="$t('invitation_code')"
+						icon="gift"
+						:required="true"
+						:invalid="invitationCodeInvalidText"
+						autoComplete="off"
+					/>
+					<button type="submit" hidden></button>
+				</form>
+				<div class="action margin-left-inset">
+					<Button icon="arrow_left" class="button" @click="currentPage = 'register1'">{{ $t("step.previous") }}</Button>
+					<Button icon="arrow_right" class="button icon-behind" :loading="isCheckingEmail" :disabled="isCheckingEmail" @click="checkAndJumpNextPage">{{ $t("step.next") }}</Button>
 				</div>
+			</div>
 
-				<div class="cover-wrapper">
-					<LogoCover :welcome="isWelcome" />
+			<!-- 注册 其三 Register #3 -->
+			<div class="register3">
+				<HeadingGroup :name="$t('register')" englishName="Register" class="collapse" />
+				<form @submit.prevent="registerUser">
+					<div><Preserves>{{ $t("loginwindow.register_email_sent_info") }}</Preserves></div>
+					<SendVerificationCode v-model="registrationVerificationCode" :email="email" :verificationCodeFor="REGISTRATION_BUSINESS_NAME" />
+					<TextBox
+						v-model="confirmPassword"
+						type="password"
+						:placeholder="$t('password.retype')"
+						icon="lock"
+						:required="true"
+						autoComplete="current-password"
+					/>
+					<button type="submit" hidden></button>
+				</form>
+				<div class="action margin-left-inset">
+					<Button icon="arrow_left" class="button" @click="currentPage = 'register2'">{{ $t("step.previous") }}</Button>
+					<Button icon="arrow_right" class="button icon-behind" :loading="isTryingRegistration" :disabled="isTryingRegistration" @click="registerUser">{{ $t("step.next") }}</Button>
 				</div>
+			</div>
 
-				<!-- 登录动画 Login Animation -->
-				<div class="login-animation">
-					<div class="add"></div>
-					<div class="burst">
-						<div v-for="i in 6" :key="i" v-i="i - 1" class="line"></div>
-					</div>
-					<div class="stripes">
-						<div class="line"></div>
-						<div class="line"></div>
-					</div>
-					<div class="avatar">
-						<NuxtImg v-if="selfUserInfoStore.userInfo.avatar" :provider="environment.cloudflareImageProvider" :src="selfUserInfoStore.userInfo.avatar" alt="avatar" />
-						<Icon v-else name="person" />
-					</div>
-					<div ref="loginAnimationText" class="texts">
-						<div class="welcome">{{ $t("loginwindow.login_welcome") }}</div>
-						<div class="name">{{ selfUserInfoStore.userInfo.userNickname }}</div>
-					</div>
+			<!-- 忘记密码 其一 Forgot Password #1 -->
+			<div class="forgot1">
+				<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
+				<form @submit.prevent="jump2ResetPasswordPage">
+					<div><Preserves>{{ $t("loginwindow.forgot_info") }}</Preserves></div>
+					<TextBox
+						v-model="email"
+						type="email"
+						:placeholder="$t('email_address')"
+						icon="email"
+						:invalid="isInvalidUserEmail"
+						autoComplete="username"
+					/>
+				</form>
+				<div class="action margin-left-inset">
+					<Button icon="arrow_left" @click="currentPage = 'login1'">{{ $t("loginwindow.forgot_to_login") }}</Button>
+					<Button
+						icon="arrow_right"
+						class="icon-behind"
+						@click="jump2ResetPasswordPage"
+						:loading="isChecking2FA || isSendingForgotPasswordVerificationCode"
+						:disabled="isChecking2FA || isSendingForgotPasswordVerificationCode || !isForgotPasswordTimeout"
+					>{{ isForgotPasswordTimeout ? $t("step.next") : `${$t("step.next")} (${forgotPasswordTimeoutCountdown})` }}</Button>
 				</div>
-			</Comp>
-		</Transition>
-	</Mask>
+			</div>
+
+			<!-- 重设密码 其二点一 Forgot Password (Email) #2.1 -->
+			<div class="forgot2-email">
+				<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
+				<form @submit.prevent="resetPassword">
+					<div><Preserves>{{ $t("loginwindow.reset_password_info") }}</Preserves></div>
+					<TextBox
+						v-model="resetPasswordVerificationCode"
+						type="text"
+						:placeholder="$t('verification_code')"
+						:required="true"
+						icon="verified"
+						autoComplete="one-time-code"
+					/>
+					<TextBox
+						v-model="newPassword"
+						type="password"
+						:placeholder="$t('password.title')"
+						:required="true"
+						icon="lock"
+						autoComplete="new-password"
+					/>
+					<TextBox
+						v-model="confirmNewPassword"
+						type="password"
+						:placeholder="$t('password.retype')"
+						:required="true"
+						icon="lock"
+						autoComplete="new-password"
+					/>
+					<button type="submit" hidden></button>
+				</form>
+				<div class="action margin-left-inset">
+					<Button icon="arrow_left" class="secondary" @click="currentPage = 'forgot1'">{{ $t("loginwindow.resent_verification_code") }}</Button>
+					<Button icon="check" class="button icon-behind" @click="resetPassword" :loading="isResetPassword" :disabled="isResetPassword">{{ $t("step.finish") }}</Button>
+				</div>
+			</div>
+
+			<!-- 重设密码 其二点二 Forgot Passsword (Totp) #2.2 -->
+			<div class="forgot2-totp">
+				<HeadingGroup :name="$t('loginwindow.forgot_title')" englishName="forgot" class="collapse" />
+				<div class="form">
+					<div><Preserves>{{ $t("loginwindow.reset_password_totp_warning") }}</Preserves></div>
+				</div>
+				<div class="action margin-left-inset">
+					<Button icon="arrow_left" class="secondary" @click="currentPage = 'login1'">{{ $t("loginwindow.back_to_login") }}</Button>
+					<Button icon="link" class="button" @click="jump2GitHub">{{ $t("platform.github") }}</Button>
+				</div>
+			</div>
+
+			<div class="register-title">
+				<HeadingGroup :name="$t('register')" englishName="Register" />
+			</div>
+			<div class="forgot-title">
+				<HeadingGroup :name="currentPage === 'forgot1' ? $t('loginwindow.forgot_title') : $t('loginwindow.reset_title')" :englishName="currentPage === 'forgot1' ? 'forgot' : 'reset'" />
+			</div>
+		</div>
+
+		<div class="cover-wrapper">
+			<LogoCover :welcome="isWelcome" />
+		</div>
+
+		<!-- 登录动画 Login Animation -->
+		<div class="login-animation">
+			<div class="add"></div>
+			<div class="burst">
+				<div v-for="i in 6" :key="i" v-i="i - 1" class="line"></div>
+			</div>
+			<div class="stripes">
+				<div class="line"></div>
+				<div class="line"></div>
+			</div>
+			<div class="avatar">
+				<img v-if="avatarOnLoggingInBlobSrc" :src="avatarOnLoggingInBlobSrc" alt="avatar" :draggable="false" />
+				<Icon v-else name="person" />
+			</div>
+			<div ref="loginAnimationText" class="texts">
+				<div class="welcome">{{ $t("loginwindow.login_welcome") }}</div>
+				<div class="name">{{ selfUserInfoStore.userInfo.userNickname }}</div>
+			</div>
+		</div>
+	</Comp>
 </template>
 
 <style scoped lang="scss">
@@ -885,7 +896,7 @@
 			$move-distance: $width * 0.5;
 			translate: if($direction == left, -$move-distance, $move-distance);
 			opacity: 0;
-			pointer-events: none;
+			visibility: hidden;
 			transition: all $transition-ease $enter-duration;
 			animation: none !important;
 		}
@@ -904,7 +915,7 @@
 		height: 100%;
 		overflow: clip;
 
-		.logining > & {
+		.logging-in > & {
 			overflow: visible;
 		}
 
@@ -969,7 +980,7 @@
 					left: 0;
 					translate: $width * -0.25 0;
 					opacity: 0;
-					pointer-events: none;
+					visibility: hidden;
 
 					@media #{$narrow-screen} {
 						translate: $width * -0.5 0;
@@ -1018,6 +1029,7 @@
 		}
 	}
 
+	form,
 	.form {
 		display: flex;
 		flex-direction: column;
@@ -1135,6 +1147,7 @@
 	}
 
 	.heading-group :deep(> *),
+	form > *,
 	.form > *,
 	.action {
 		animation: float-left 500ms calc(var(--i) * 100ms) $ease-out-max backwards;
@@ -1180,6 +1193,7 @@
 		overflow: clip;
 		background-color: c(accent-20);
 		scale: 0;
+		-webkit-user-drag: none;
 
 		> .icon {
 			color: c(accent-90);
@@ -1254,7 +1268,7 @@
 		}
 	}
 
-	.logining {
+	.logging-in {
 		$ease-login-button: cubic-bezier(0.4, 0, 0, 1);
 		$ease-scaler-or-mover: cubic-bezier(0.3, 0, 0, 1);
 		$ease-burst: cubic-bezier(0.1, 0, 0, 1);
@@ -1463,7 +1477,7 @@
 	@keyframes move-avatar-to-corner {
 		to {
 			$scale: calc(40px / $avatar-size);
-			translate: calc(-50dvw + 4px + (#{$avatar-size} / 2 + var(--avatar-movement)) * #{$scale}) var(--corner-y);
+			translate: calc(-50dvw + 8px + (#{$avatar-size} / 2 + var(--avatar-movement)) * #{$scale}) var(--corner-y);
 			scale: $scale;
 		}
 	}

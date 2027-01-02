@@ -99,7 +99,7 @@
 	const isTotp2FADisable = computed(() => checkUser2FAResult.value?.type === "email" || categoryOf2FAComputed.value === "email");
 
 	// 警告相关
-	const isUnsafeAccount = computed(() => selfUserInfoStore.isLogined && (appSettingsStore.authenticatorType === "none" || !checkUser2FAResult.value?.have2FA));
+	const isUnsafeAccount = computed(() => selfUserInfoStore.isLoggedIn && (appSettingsStore.authenticatorType === "none" || !checkUser2FAResult.value?.have2FA));
 
 	// 创建 TOTP 2FA 相关
 	const showCreateTotpModel = ref(false); // 是否显示创建 TOTP 模态框
@@ -678,7 +678,7 @@
 				<InfoBar type="warning" :title="$t('severity.warning')">
 					{{ $t("two_factor_authentication.add_totp.warning") }}
 				</InfoBar>
-				<div v-if="!backupCode || backupCode.length <= 0 || !recoveryCode" class="page">
+				<div v-if="!backupCode || backupCode.length === 0 || !recoveryCode" class="page">
 					<div class="step">
 						<ShadingIcon icon="download" />
 						<h3><Icon name="counter_1" />{{ $t("two_factor_authentication.add_totp.step_install") }}</h3>
@@ -740,7 +740,7 @@
 				</div>
 			</div>
 
-			<template v-if="!backupCode || backupCode.length <= 0 || !recoveryCode" #footer-right>
+			<template v-if="!backupCode || backupCode.length === 0 || !recoveryCode" #footer-right>
 				<Button class="secondary" @click="closeCreateTotpModel" :disabled="isConfirmTotp">{{ $t("step.cancel") }}</Button>
 				<Button icon="arrow_right" class="icon-behind" @click="handleClickConfirmTotp" :disabled="isConfirmTotp || !confirmTotpVerificationCode" :loading="isConfirmTotp">{{ $t("step.next") }}</Button>
 			</template>

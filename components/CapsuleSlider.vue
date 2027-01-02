@@ -38,7 +38,7 @@
 
 	const restrict = (n: number | undefined, nanValue: number) => Number.isFinite(n) ? clamp(map(n!, props.min, props.max, 0, 1), 0, 1) : nanValue;
 	const value = computed(() => restrict(model.value, 0));
-	const smoothValue = useSmoothValue(value, 0.5); // 修改这个参数可以调整滑动条的平滑移动值。
+	const smoothValue = useSmoothValue(value); // 修改这个参数可以调整滑动条的平滑移动值。
 	const adjustedValue = computed(() => { // 由于 clip-path 造成视觉上的白边，因此对数值进行小幅调整。
 		const TINY = 0.005;
 		return (1 - smoothValue.value) * (1 + TINY) - TINY;
@@ -90,8 +90,8 @@
 	}
 
 	const displayValue = computed(() =>
-		(typeof props.displayValue === "function" ? props.displayValue(smoothOriginalValue.value) : props.displayValue)
-		?? smoothOriginalValue.value);
+		(typeof props.displayValue === "function" ? props.displayValue(model.value) : props.displayValue) ??
+		model.value);
 </script>
 
 <template>
@@ -107,9 +107,9 @@
 		@contextmenu="onLongPress"
 	>
 		<div class="value-container">
-			<div class="value">{{ displayValue }}</div>
+			<PatternedNumberFlow class="value" :value="displayValue" />
 			<div class="value passed"></div>
-			<div class="value value-on">{{ displayValue }}</div>
+			<PatternedNumberFlow class="value value-on" :value="displayValue" />
 		</div>
 	</Comp>
 </template>

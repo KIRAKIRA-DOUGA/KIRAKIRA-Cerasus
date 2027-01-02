@@ -1,6 +1,5 @@
 import mitt from "mitt";
 import type { TooltipEvent, VTooltipBindingValue } from "plugins/vue/tooltip";
-import type { ToastEvent } from "./toast";
 
 type ApplicationEvents = {
 	// 在此处定义需要全局使用的事件。
@@ -11,12 +10,13 @@ type ApplicationEvents = {
 	"component:showTooltip": TooltipEvent;
 	"component:hideTooltip": HTMLElement;
 	"component:updateTooltip": TooltipEvent;
-	"component:refreshTooltip": WeakMap<HTMLElement, { value: VTooltipBindingValue; symbol: symbol }>;
+	"component:refreshTooltip": WeakMap<HTMLElement, { value: VTooltipBindingValue; anchorName: string }>;
 	"component:hideAllPlayerVideoMenu": void;
 	"component:hideAllContextualToolbar": void;
 	"user:login": boolean;
 	"videoComment:emitVideoComment": VideoCommentResult;
 	"videoComment:deleteVideoComment": string;
+	"route:clearSearchContent": void;
 };
 
 const emitter = mitt<ApplicationEvents>();

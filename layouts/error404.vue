@@ -1,283 +1,245 @@
 <script setup lang="ts">
 	const props = defineProps<{
-		statusCode: number | string;
-		message: string;
+		status: number | string;
+		type?: undefined | "video" | "user";
 	}>();
 
 	const { t } = useI18n();
 
-	const message = computed(() => props.message
-		.replace(/^Page Not Found:\\s*/i, t("page_not_found_info") + t("colon"))
-		.replace(/^Page Not Found(?=\\s|$)/i, t("page_not_found_info")));
-	const mouse = useMouse();
-	const gsensor = useDeviceOrientation(); // Safari 不支持加速度传感器（重力感应），散了吧。
-	const inited = ref(false);
-	const timestamp = useTimestamp({ interval: 1_000 });
-	const dayNight = ref<HTMLDivElement>();
-	const rotationDeg = computed(() => {
-		const date = new Date(timestamp.value);
-		let deg = date.getMilliseconds(); // ms
-		deg = deg / 1000 + date.getSeconds(); // s
-		deg = deg / 60 + date.getMinutes(); // min
-		deg = deg / 60 + date.getHours(); // h
-		deg = deg / 24 * 360; // deg
-		return deg;
-	});
-	const parallaxRough = computed(() => {
-		if (environment.server || !mouse.x.value && !mouse.y.value && gsensor.beta.value === null)
-			return new Point(0, 0);
-		else if (gsensor.beta.value === null) return new Point(
-			mouse.x.value / window.innerWidth * 2 - 1,
-			mouse.y.value / window.innerHeight,
-		);
-		else return new Point(
-			(gsensor.gamma.value ?? 0) / 45,
-			1 - clamp(gsensor.beta.value ?? 90, 0, 90) / 90,
-		);
-	});
-	const parallax = useSmoothValue(parallaxRough, 0.1); // 视差平滑移动
+	const status = computed(() =>
+		props.type === "user" ? t("error.not_found.user") :
+		props.type === "video" ? t("error.not_found.video") :
+		t("error.not_found.page"),
+	);
 
-	onMounted(() => {
-		// 日月轮回
-		if ("requestPermission" in DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function")
-			DeviceMotionEvent.requestPermission(); // Safari 最后的挣扎。
-		inited.value = true;
-		if (dayNight.value) {
-			const deg = rotationDeg.value;
-			const PRE_DEG = 10;
-			dayNight.value.animate([
-				{ rotate: deg - PRE_DEG + "deg", opacity: 0 },
-				{ rotate: deg + "deg", opacity: 1 },
-			], { duration: 500, easing: eases.easeOutMax });
-		}
+	const icon = computed(() =>
+		props.type === "user" ? "person" :
+		props.type === "video" ? "movie" :
+		"file",
+	);
+
+	useHead({
+		title: status.value,
+		titleTemplate: "%s - KIRAKIRA☆DOUGA",
 	});
+
+	const [DefinePluses, Pluses] = createReusableTemplate();
 </script>
 
 <template>
-	<main>
-		<div ref="dayNight" class="day-night" :hidden="!inited" :style="{ rotate: rotationDeg + 'deg' }">
-			<LogoMoon />
-			<LogoSun />
-		</div>
-		<div class="mountains" :style="{ '--x': parallax.x, '--y': parallax.y }">
-			<div v-for="i in 11" :key="i">
-				<div></div>
+	<div class="container">
+		<DefinePluses>
+			<svg
+				class="pluses"
+				width="123"
+				height="23"
+				viewBox="0 0 123 23"
+				stroke="currentColor"
+				stroke-width="3"
+				xmlns="http://www.w3.org/2000/svg"
+			>
+				<path d="M1.06055 1.06055L21.0605 21.0605M21.0605 1.06055L1.06055 21.0605" />
+				<path d="M51.0605 1.06055L71.0605 21.0605M71.0605 1.06055L51.0605 21.0605" />
+				<path d="M101.061 1.06055L121.061 21.0605M121.061 1.06055L101.061 21.0605" />
+			</svg>
+		</DefinePluses>
+		<div class="card">
+			<div class="decoration">
+				<div>
+					<div class="error">
+						<Icon name="error" />
+						<span>404 Not Found</span>
+					</div>
+					<Pluses />
+				</div>
+				<LogoText />
+				<div class="shading-icon">
+					<Icon :name="icon" class="main-icon" />
+					<Icon name="question_mark" class="question-mark-icon" :class="type" />
+				</div>
+			</div>
+			<div class="main-content">
+				<div class="title">
+					<p class="message-decoration">ERROR -</p>
+					<p class="message-main">{{ status }}</p>
+				</div>
+				<Button href="/">{{ $t("navigation.back_to_home") }}</Button>
 			</div>
 		</div>
-		<div class="spotlight"></div>
-		<div class="content">
-			<h1>{{ statusCode }}</h1>
-			<p>{{ message }}</p>
-			<!-- <div>test pointer: {{ parallax.x }}, {{ parallax.y }}</div>
-			<div>test gsensor: {{ gsensor.alpha }}, {{ gsensor.beta }}, {{ gsensor.gamma }}</div>
-			<div>{{ rotationDeg }}</div> -->
-			<Button href="/">{{ $t("navigation.return_to_home") }}</Button>
-		</div>
-	</main>
+	</div>
 </template>
 
 <style scoped lang="scss">
-	$title-animation-options: $ease-out-expo 600ms backwards calc(100ms * var(--i));
-	$mountain-animation-options: $ease-out-expo 1500ms backwards;
-
-	.spotlight {
-		position: fixed;
-		bottom: -30dvh;
-		left: 0;
-		z-index: 10;
-		width: 100%;
-		height: 40dvh;
-		// background: linear-gradient(45deg, #00dc82 0%, #36e4da 50%, #0047e1 100%);
-		background: linear-gradient(45deg, c(accent-10) 0%, c(accent-80) 50%, c(accent) 100%);
-		filter: blur(20dvh);
-		pointer-events: none;
-
-		html.dark & {
-			background: black;
-		}
-	}
-
-	.content {
-		@include flex-center;
-		@include square(100%);
-		position: relative;
-		z-index: 20;
-		flex-direction: column;
-		justify-content: start;
-		padding: 5rem 3rem 0;
-
-		h1 {
-			--i: 2;
-			margin: 0;
-			margin-bottom: 2rem;
-			color: c(accent);
-			font-family: $english-logo-fonts;
-			font-size: 6rem;
-			font-weight: bold;
-			font-variant-numeric: oldstyle-nums;
-			line-height: 1;
-			animation: float-down $title-animation-options;
-		}
-
-		p {
-			--i: 1;
-			margin: 0;
-			margin-bottom: 4rem;
-			font-size: 1.25rem;
-			font-weight: 300;
-			line-height: 1.25;
-			word-break: break-word;
-			animation: float-down $title-animation-options;
-		}
-
-		button {
-			--i: 0;
-			animation: float-down $title-animation-options;
-		}
-	}
-
-	.home-link-button {
-		background: none;
-	}
-
-	.home-link {
-		@include round-large;
-		--i: 0;
-		position: relative;
-		padding: 0.75rem 1.5rem;
-		color: initial;
-		text-decoration: none;
-		background: none;
-		background-color: #ffffff4d;
-		backdrop-filter: blur(10px);
-		animation: float-down $title-animation-options;
-
-		:root.dark & {
-			background-color: #1414144d;
-		}
-
-		&::before {
-			@include round-large;
-			content: "";
-			position: absolute;
-			inset: 0;
-			width: 100%;
-			padding: 2px;
-			background: linear-gradient(90deg, #e2e2e2 0%, #e2e2e2 25%, #00dc82 50%, #36e4da 75%, #0047e1 100%);
-			background-size: 400% auto !important;
-			opacity: 0.5;
-			mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
-			// stylelint-disable-next-line property-no-vendor-prefix
-			-webkit-mask-composite: xor;
-			mask-composite: exclude;
-			transition: background-position 0.3s ease-in-out, opacity 0.2s ease-in-out;
-
-			:root.dark & {
-				background: linear-gradient(90deg, #303030 0%, #303030 25%, #00dc82 50%, #36e4da 75%, #0047e1 100%);
-			}
-		}
-
-		&:hover::before {
-			background-position: -50% 0 !important;
-			opacity: 1;
-		}
-	}
-
-	main {
+	.container {
 		height: 100dvh;
+
+		@include computer {
+			padding: 3.5rem 2.5rem;
+			background-color: c(inset-bg);
+		}
 	}
 
-	.mountains {
-		@include square(100%);
-		$height: 80dvh;
-		$sqrt3: math.sqrt(3);
-		--x: 0;
-		--y: 0;
-		position: fixed;
-		left: calc((100dvw / 11 - $height * 2 / $sqrt3) / 2);
+	.card {
+		position: relative;
 		display: flex;
+		align-items: center;
+		height: 100%;
+		overflow: clip;
+		color: c(accent);
+		animation: intro 600ms $ease-out-smooth backwards;
 
-		html.dark & {
-			filter: brightness(0.3);
+		@include computer {
+			@include page-padding-x;
+			@include round-large;
+			@include card-shadow;
+			background-color: c(main-bg, 50%);
 		}
 
-		> * {
-			@include square(100%);
+		@include tablet {
+			padding: 32px;
+		}
+	}
 
-			> * {
+	.decoration {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		padding: 32px;
+		animation: intro 600ms $ease-out-smooth backwards;
+
+		> div {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+
+			.pluses {
+				@include mobile {
+					display: none;
+				}
+			}
+		}
+
+		.logo-text {
+			--form: full;
+			font-size: 24px;
+		}
+
+		.shading-icon {
+			display: contents;
+			color: c(accent-20);
+
+			.main-icon {
 				position: absolute;
-				bottom: 0;
-				width: 0;
-				height: 0;
-				border-width: 0 calc($height / $sqrt3) $height;
-				border-style: solid;
-				border-color: transparent;
-				transition: none;
-				animation: move-up $mountain-animation-options;
+				right: -72px;
+				bottom: -140px;
+				font-size: 550px;
+				rotate: -15deg;
+				animation: main-icon 1s $ease-out-expo backwards;
 			}
 
-			@for $i from 1 through 11 {
-				$colors: c(accent), c(accent-40), c(accent-30), c(accent-20), c(accent-10), c(accent-5);
+			.question-mark-icon {
+				position: absolute;
+				right: 32px;
+				bottom: 300px;
+				font-size: 128px;
+				rotate: 15deg;
+				transition: $fallback-transitions, rotate 5s $ease-out-spring;
+				animation: question-mark 1s $ease-out-expo backwards;
 
-				&:nth-of-type(#{$i}) > * {
-					$j: $i - 1;
-					$layer: 5 - math.abs($j - 5);
-					--from: calc(175px * (5 - #{$layer}) / 5 + 20px);
-					bottom: calc(40% * $layer / -5);
-					z-index: 6 - $layer;
-					border-bottom-color: list.nth($colors, $layer + 1);
-					translate: calc(var(--x) * (1.1 - $layer / 5) * 60px) calc(var(--y) * (1.1 - $layer / 5) * 100px);
+				&:hover {
+					rotate: calc(2.5turn + 15deg);
+				}
+
+				&.user {
+					bottom: 255px;
+				}
+
+				&.video {
+					bottom: 370px;
 				}
 			}
 		}
 	}
 
-	.day-night {
-		@include square(1.5 * 100dvh);
+	.error {
 		@include flex-center;
-		position: fixed;
-		top: 0.25 * 100dvh;
-		left: 50%;
+		gap: 4px;
+
+		.icon {
+			font-size: 32px;
+		}
+
+		span {
+			font-family: $english-logo-fonts;
+			font-size: 20px;
+			font-weight: bold;
+		}
+	}
+
+	.main-content {
+		display: flex;
 		flex-direction: column;
-		justify-content: space-between;
-		translate: -50%;
-		transition: none;
+		gap: 32px;
+		align-items: start;
 
-		> * {
-			@include square(calc(100vmin / 5));
-			fill: c(accent-20);
+		> *,
+		> .title > * {
+			animation: float-up 500ms calc(var(--i) * 100ms) $ease-out-expo backwards;
+		}
+
+		> button {
+			--i: 2;
 		}
 	}
 
-	@media (width >= 640px) {
-		.content {
-			h1 {
-				font-size: 10rem;
-				line-height: 1;
-			}
+	.title {
+		display: flex;
+		flex-direction: column;
 
-			p {
-				font-size: 2.25rem;
-				line-height: 2.5rem;
-			}
+		.message-decoration {
+			--i: 0;
+			font-family: $english-logo-fonts;
+			font-weight: 600;
 		}
 
-		.home-link {
-			font-size: 1.25rem;
-			line-height: 1.75rem;
+		.message-main {
+			--i: 1;
+			font-size: 64px;
+			font-weight: bold;
+			line-height: 1;
+
+			@include mobile {
+				font-size: 32px;
+			}
+
+			&:lang-latin {
+				font-family: $english-logo-fonts;
+			}
 		}
 	}
 
-	@keyframes float-down {
+	@keyframes float-up {
 		from {
-			translate: 0 -50px;
+			translate: 0 50px;
 			opacity: 0;
 		}
 	}
 
-	@keyframes move-up {
+	@keyframes main-icon {
 		from {
-			translate: 0 var(--from);
+			translate: 50px 100px;
+			rotate: 5deg;
+			opacity: 0;
+		}
+	}
+
+	@keyframes question-mark {
+		from {
+			translate: -50px 100px;
+			rotate: -20deg;
+			opacity: 0;
 		}
 	}
 </style>

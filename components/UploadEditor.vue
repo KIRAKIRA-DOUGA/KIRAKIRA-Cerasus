@@ -1,4 +1,5 @@
 <script setup lang="ts">
+	import type { ImageCropper } from "#components";
 	import type { TusFileUploader } from "~/composables/api/Video/VideoController";
 	const { t } = useI18n();
 
@@ -28,7 +29,7 @@
 	const isCommitButtonLoading = ref<boolean>(false); // 投稿按钮是否在 loading 状态
 	const isCoverCropperOpen = ref<boolean>(false); // 封面图裁剪器是否开启状态
 	const isUploadingCover = ref<boolean>(false); // 是否正在上传封面图
-	const cropper = ref(); // 图片裁剪器对象
+	const cropper = ref<InstanceType<typeof ImageCropper>>(); // 图片裁剪器对象
 	const isNetworkImage = computed(() => thumbnailUrl.value !== BASE_THUMBNAIL_URL); // 封面图是静态资源图片还是网图，即用户是否已经完成封面图上传
 	const provider = computed(() => isNetworkImage.value ? environment.cloudflareImageProvider : undefined); // 根据 isNetworkImage 的值判断是否使用 cloudflare 作为 Nuxt Image 提供商
 	// 视频分类
@@ -106,8 +107,9 @@
 	 * 上传封面图
 	 */
 	async function handleSubmitCoverImage() {
+		if (!cropper.value) return;
 		isUploadingCover.value = true;
-		const blobImageData = await cropper.value?.getCropBlobData();
+		const blobImageData = await cropper.value.getCropBlobData();
 		const coverUploadSignedUrlResult = await api.video.getVideoCoverUploadSignedUrl();
 		const filename = coverUploadSignedUrlResult?.result?.fileName;
 		const signedUrl = coverUploadSignedUrlResult?.result?.signedUrl;
@@ -171,8 +173,7 @@
 			useToast(t("toast.upload_not_completed"), "error");
 			return;
 		}
-		const uid = useSelfUserInfoStore().userInfo.uid;
-		if (!uid) {
+		if (!useSelfUserInfoStore().isLoggedIn) {
 			useToast(t("toast.upload_must_logged_in"), "error");
 			return;
 		}
@@ -199,7 +200,6 @@
 			],
 			title: title.value,
 			image: isNetworkImage.value ? thumbnailUrl.value : BASE_THUMBNAIL_ID, // 没上传封面时使用默认封面图 ID // TODO: 自动获取视频截图作为封面
-			uploaderId: uid,
 			duration: 300, // TODO: 视频时长
 			description: description.value,
 			videoCategory: category.value,
@@ -208,7 +208,7 @@
 			originalLink: originalLink.value,
 			pushToFeed: pushToFeed.value,
 			ensureOriginal: ensureOriginal.value,
-			videoTagList: tags ? [...tags.values()] : [],
+			videoTagIds: [...tags.keys()],
 		};
 		isCommitButtonLoading.value = true;
 		try {

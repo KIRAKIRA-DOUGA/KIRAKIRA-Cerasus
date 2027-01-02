@@ -104,6 +104,8 @@ export default {
 		edit_avatar: "Edit Avatar",
 		update_avatar: "Update Avatar",
 		upload_avatar: "Upload Avatar",
+		crop_avatar: "Crop Avatar",
+		remove_own_avatar: "Remove Own Avatar",
 	},
 	traces: "Traces",
 	privacy: {
@@ -260,6 +262,7 @@ export default {
 			loadMedia: "Failed to load media",
 		},
 		playlist: {
+			title: "Playlist",
 			add_to_playlist: "Add to Playlist",
 			remove_from_playlist: "Remove from Playlist",
 		},
@@ -269,6 +272,10 @@ export default {
 			repeat_all: "Repeat All",
 			repeat_one: "Repeat One",
 			shuffle: "Shuffle",
+		},
+		block_words: "Block Words",
+		chapter: {
+			title: "Chapter | Chapters",
 		},
 	},
 	danmaku: {
@@ -394,6 +401,12 @@ export default {
 		drag_to_upload: "Drag Here to Upload",
 		format_info: "Supports video formats such as MP4, WMV, WEBM",
 	},
+	login_prompt: {
+		history: "Log in to view your history",
+		collections: "Log in to view your collections",
+		following_feed: "Log in to see updates from everything you follow",
+		upload: "Log in to share your content",
+	},
 	publish: "Publish",
 	messages: "Messages",
 	notification: "Notification | Notifications",
@@ -480,6 +493,7 @@ export default {
 		add: "Add",
 		apply: "Apply",
 		reset: "Reset",
+		clear: "Clear",
 	},
 	loginwindow: {
 		login_welcome: "Welcome",
@@ -525,7 +539,7 @@ export default {
 		username_requirements_unique: "Username must be unique.",
 		nickname: "Nickname",
 		nickname_requirements: '1~20 characters, including only numbers, upper & lower case Latin letters, Vietnamese letters, CJK characters, common Hiragana/Katakana, modern Hangul syllables, special symbols "-", "_", non leading, trailing, continuous spaces.',
-		username_nickname_requirements: "Usernames and nicknames must be @:user.nickname_requirements",
+		username_nickname_requirements: "Username and nickname must be @:user.nickname_requirements",
 		bio: "Bio",
 		gender: "Gender",
 		memo: "Memo",
@@ -599,7 +613,14 @@ export default {
 	add_to_group: "Add to Group",
 	navigation: {
 		back: "Back",
-		return_to_home: "Return to Home",
+		back_to_home: "Back to Home",
+	},
+	error: {
+		not_found: {
+			page: "Page Not Found",
+			user: "User Not Found",
+			video: "Video Not Found",
+		},
 	},
 	other: "Other | Others",
 	color_picker: "Color Picker",
@@ -680,6 +701,8 @@ export default {
 			new_email_same_as_old_email: "The new email address is the same as the old one!",
 			invitation_code: "Invalid invitation code format!",
 			password_hint_include_password: "The password hint cannot include the password itself!",
+			username: "Username contains invalid characters!\nIt must be @:user.nickname_requirements",
+			nickname: "Nickname contains invalid characters!\nIt must be @:user.nickname_requirements",
 		},
 		too_long: {
 			username: "Username is too long!",
@@ -695,7 +718,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "Are you sure you want to cancel this upload?",
-		reset_profile: "Are you sure you want to reset your profile?",
+		clear_profile: "Are you sure you want to clear your profile? (Your avatar will be kept. This action cannot be undone.)",
 		block_user: {
 			title: "Are you sure you want to block this user?",
 			ok: "Confirm Blocking",

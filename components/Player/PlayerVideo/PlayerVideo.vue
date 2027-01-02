@@ -6,7 +6,7 @@
 <script setup lang="ts">
 	import type shaka from "shaka-player";
 	import { numbers } from "virtual:scss-var:theme/_variables";
-	import { basicDanmakuCommentStyle, createDanmakuComment } from "./PlayerVideoDanmakuSender.vue";
+	import { basicDanmakuCommentStyle } from "./PlayerVideoDanmakuSender.vue";
 
 	const props = defineProps<{
 		/** 视频源。 */
@@ -16,7 +16,7 @@
 		/** 视频标题。 */
 		title: string;
 		/** 视频封面地址。 */
-		thumbnail: string;
+		thumbnail?: string;
 	}>();
 
 	const { t } = useI18n();
@@ -789,7 +789,7 @@
 		&.fullscreen {
 			position: fixed;
 			inset: 0;
-			z-index: 32;
+			z-index: $z-fullscreen;
 		}
 	}
 

@@ -2,21 +2,79 @@
 	将用户个人信息编辑封装到一个单独组件。
 </docs>
 
-<script setup lang="ts">
+<script lang="ts">
 	import makeUsername from "pomsky/username.pom";
-
-	// const test = ref("");
 	const validChar = makeUsername();
+	const MAX_NAME_LENGTH = 20;
+
+	export async function validateUsernameAndNickname(
+		username: MaybeRef<string>,
+		nickname: MaybeRef<string | undefined>,
+		t: ReturnType<typeof useI18n>["t"],
+		currentUsername?: string,
+	): Promise<boolean> {
+		username = toValue(username);
+		nickname = toValue(nickname);
+
+		if (!username?.length) {
+			useToast(t("validation.required.username"), "error");
+			return false;
+		}
+
+		if (username.length > MAX_NAME_LENGTH) {
+			useToast(t("validation.too_long.username"), "error");
+			return false;
+		}
+
+		if (!validChar.exec(username)) {
+			useToast(t("validation.invalid_format.username"), "error");
+			return false;
+		}
+
+		if (nickname !== undefined && nickname.length > MAX_NAME_LENGTH) {
+			useToast(t("validation.too_long.nickname"), "error");
+			return false;
+		}
+
+		if (nickname !== undefined && !validChar.exec(nickname)) {
+			useToast(t("validation.invalid_format.nickname"), "error");
+			return false;
+		}
+
+		if (username.normalize() === currentUsername?.normalize()) return true;
+
+		const checkUsernameRequest: CheckUsernameRequestDto = { username };
+		const checkUsernameResult = await api.user.checkUsername(checkUsernameRequest);
+
+		if (!checkUsernameResult.success || !checkUsernameResult.isAvailableUsername) {
+			useToast(t("validation.username_invalid_or_taken"), "warning", 5000);
+			return false;
+		}
+
+		return true;
+	}
+</script>
+
+<script setup lang="ts">
+	const firstBirthday = { year: 1870, month: 1, day: 1 };
+	const today = useDateFormat(useNow({ scheduler: callback => useIntervalFn(callback, 1000) }), "YYYY-MM-DD");
+	const birthdayRange = computed(() => ({
+		min: { gregory: firstBirthday, chinese: firstBirthday },
+		max: { gregory: Temporal.PlainDate.from(today.value) },
+	}));
+
 	const profile = defineModel<{
 		name: string;
 		nickname: string;
 		nameValid?: boolean;
 		bio: string;
 		gender: string;
-		birthday: Temporal.PlainDate;
+		birthday?: Temporal.PlainDate;
 		tags: string[];
 	}>({ required: true });
+
 	const nameTextBox = ref<InstanceType<typeof TextBox>>();
+
 	watch(() => profile.value.name, () => {
 		profile.value.nameValid = nameTextBox.value?.isInvalid() === false; // 在值为 true 和 undefined 的情况下返回 false。
 	}, { immediate: true });
@@ -32,7 +90,7 @@
 			icon="person"
 			required
 			:pattern="validChar"
-			:maxLength="20"
+			:maxLength="MAX_NAME_LENGTH"
 		/>
 		<span>{{ $t("user.username_requirements") }}</span>
 	</div>
@@ -45,7 +103,7 @@
 			size="large"
 			icon="person"
 			:pattern="validChar"
-			:maxLength="20"
+			:maxLength="MAX_NAME_LENGTH"
 		/>
 		<span>{{ $t("user.nickname_requirements") }}</span>
 	</div>
@@ -69,7 +127,7 @@
 			<span class="text">{{ $t("user.birthday") }}</span>
 		</div>
 
-		<DatePicker v-model="profile.birthday" />
+		<DatePicker v-model="profile.birthday" :range="birthdayRange" />
 	</div>
 
 	<div class="gender">
@@ -88,7 +146,7 @@
 	<div class="gender">
 		<div class="gender-subtitle">
 			<Icon name="tag" class="icon" />
-			<span class="text">{{ $t("tag", profile.tags.length) }}</span>
+			<span class="text">{{ $t("tag.title", profile.tags.length) }}</span>
 		</div>
 		<!-- TODO: 需要改成和投稿页面一致的 TAG 创建逻辑 -->
 		<TagsEditor v-model="profile.tags" />

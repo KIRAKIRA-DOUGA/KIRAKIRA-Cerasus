@@ -26,68 +26,6 @@ export type EmitVideoCommentResponseDto = {
 };
 
 /**
- * 获取某个用户在对某个视频的评论的点赞情况的参数
- */
-export type GetVideoCommentUpvotePropsDto = {
-	/** KVID 视频 ID */
-	videoId: number;
-	/** 视频评论点赞者的用户的 UID */
-	uid: number;
-};
-
-/**
- * 获取某个用户在对某个视频的评论的点赞情况的结果
- */
-export type GetVideoCommentUpvoteResultDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-	/** 某个用户在对某个视频的评论的点赞情况 */
-	videoCommentUpvoteResult: {
-		/** KVID 视频 ID */
-		videoId: number;
-		/** 评论的ID */
-		commentId: string;
-		/** 评论点赞者的用户的 UID */
-		uid: number;
-		/** 系统专用字段-最后编辑时间 */
-		editDateTime: number;
-	}[];
-};
-
-/**
- * 获取某个用户在对某个视频的评论的点踩情况的参数
- */
-export type GetVideoCommentDownvotePropsDto = {
-	/** KVID 视频 ID */
-	videoId: number;
-	/** 视频评论点踩者的用户的 UID */
-	uid: number;
-};
-
-/**
- * 获取某个用户在对某个视频的评论的点踩情况的结果
- */
-export type GetVideoCommentDownvoteResultDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-	/** 某个用户在对某个视频的评论的点踩情况 */
-	videoCommentDownvoteResult: {
-		/** KVID 视频 ID */
-		videoId: number;
-		/** 评论的ID */
-		commentId: string;
-		/** 评论点踩者的用户的 UID */
-		uid: number;
-		/** 系统专用字段-最后编辑时间 */
-		editDateTime: number;
-	}[];
-};
-
-/**
  * 根据 KVID 获取视频评论的请求的参数
  */
 export type GetVideoCommentByKvidRequestDto = {
@@ -103,12 +41,12 @@ export type GetVideoCommentByKvidRequestDto = {
 };
 
 /**
- * 视频评论 ID 的类型（用作主评论的子评论）
+ * 父评论中保存的子评论信息
  */
 type VideoCommentIdDto = {
-	/** 评论的路由 */ /** 如：1.2.3（第一号视频的第二个评论的第三个子回复） */
+	/** 评论的业务唯一标识，例如 `1.2.3` 表示 1 号视频第 2 条评论的第 3 条回复。 */
 	commentRoute: string;
-	/** 评论 ID */
+	/** 子评论点赞数 */
 	upvoteCount: string;
 	/** 评论楼层数 */
 	commentIndex: number;
@@ -136,14 +74,16 @@ type CommentSenderUserInfo = {
  * 一条请求到视频评论
  */
 export type VideoCommentResult = {
-	/** MongoDB 生成的唯一 ID */
+	/** MongoDB 文档 ID。评论业务操作使用 `commentRoute`。 */
 	_id: string;
-	/** 评论的路由 */ /** 如：1.2.3（第一号视频的第二个评论的第三个子回复） */
+	/** 评论的业务唯一标识，例如 `1.2.3` 表示 1 号视频第 2 条评论的第 3 条回复。 */
 	commentRoute: string;
 	/** KVID 视频 ID */
 	videoId: number;
 	/** 评论发送者的用户的 UID */
 	uid: number;
+	/** 这条评论是否由当前登录用户发表 */
+	isSelf: boolean;
 	/** 评论发送者的信息，如 用户名、头像 等 */
 	userInfo?: CommentSenderUserInfo;
 	/** 发送评论的时间 */
@@ -182,12 +122,32 @@ export type GetVideoCommentByKvidResponseDto = {
 	videoCommentList: (VideoCommentResult & { isBlockedByOther?: boolean })[];
 };
 
+/** 评论的赞踩方向。 */
+export type CommentVoteDirection = "upvote" | "downvote";
+
+/** 设置或取消评论赞踩的操作结果。 */
+export type CommentVoteResponseDto = {
+	/** 操作成功。 */
+	success: true;
+	/** 操作后本人的赞踩方向，未选中时为 null。 */
+	currentDirection: CommentVoteDirection | null;
+	/** 是否重复选择了相同方向？仅在重复点赞或点踩时返回 true。 */
+	alreadySelected?: boolean;
+	/** 提示信息。 */
+	message?: string;
+} | {
+	/** 操作失败。 */
+	success: false;
+	/** 失败原因。 */
+	message?: string;
+};
+
 /**
- * 为视频评论点赞的请求的请求参数
+ * 视频评论点赞的请求参数
  */
 export type EmitVideoCommentUpvoteRequestDto = {
-	/** 评论的唯一 ID */
-	id: string;
+	/** 评论的业务唯一标识 */
+	commentRoute: string;
 	/** KVID 视频 ID */
 	videoId: number;
 };
@@ -195,19 +155,14 @@ export type EmitVideoCommentUpvoteRequestDto = {
 /**
  * 为视频评论点赞的请求的响应结果
  */
-export type EmitVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentUpvoteResponseDto = CommentVoteResponseDto;
 
 /**
- * 为视频评论点赞的请求的请求参数
+ * 取消视频评论点赞的请求参数
  */
 export type CancelVideoCommentUpvoteRequestDto = {
-	/** 评论的唯一 ID */
-	id: string;
+	/** 评论的业务唯一标识 */
+	commentRoute: string;
 	/** KVID 视频 ID */
 	videoId: number;
 };
@@ -215,19 +170,14 @@ export type CancelVideoCommentUpvoteRequestDto = {
 /**
  * 取消视频评论点赞的请求的响应结果
  */
-export type CancelVideoCommentUpvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentUpvoteResponseDto = CommentVoteResponseDto;
 
 /**
- * 为视频评论点踩的请求的请求参数
+ * 视频评论点踩的请求参数
  */
 export type EmitVideoCommentDownvoteRequestDto = {
-	/** 评论的唯一 ID */
-	id: string;
+	/** 评论的业务唯一标识 */
+	commentRoute: string;
 	/** KVID 视频 ID */
 	videoId: number;
 };
@@ -235,19 +185,14 @@ export type EmitVideoCommentDownvoteRequestDto = {
 /**
  * 为视频评论点踩的请求的响应结果
  */
-export type EmitVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type EmitVideoCommentDownvoteResponseDto = CommentVoteResponseDto;
 
 /**
- * 为视频评论点踩的请求的请求参数
+ * 取消视频评论点踩的请求参数
  */
 export type CancelVideoCommentDownvoteRequestDto = {
-	/** 评论的唯一 ID */
-	id: string;
+	/** 评论的业务唯一标识 */
+	commentRoute: string;
 	/** KVID 视频 ID */
 	videoId: number;
 };
@@ -255,12 +200,7 @@ export type CancelVideoCommentDownvoteRequestDto = {
 /**
  * 取消视频评论点踩的请求的响应结果
  */
-export type CancelVideoCommentDownvoteResponseDto = {
-	/** 是否请求成功 */
-	success: boolean;
-	/** 附加的文本消息 */
-	message?: string;
-};
+export type CancelVideoCommentDownvoteResponseDto = CommentVoteResponseDto;
 
 /**
  * 删除一个自己的视频评论的请求载荷

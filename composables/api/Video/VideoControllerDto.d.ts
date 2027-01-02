@@ -1,5 +1,3 @@
-import { VideoTag } from "./VideoTagControllerDto.js";
-
 /**
  * 单个视频分 P 数据参数
  */
@@ -12,6 +10,26 @@ export type VideoPartDto = {
 	link: string;
 };
 
+/** 视频标签及其多语言名称。 */
+type VideoTag = {
+	/** 标签 ID */
+	tagId: number;
+	/** 各语言的标签名称 */
+	tagNameList: {
+		/** 语言标识 */
+		lang: string;
+		/** 该语言下的名称 */
+		tagName: {
+			/** 标签名称 */
+			name: string;
+			/** 是否为该语言的默认名称？ */
+			isDefault: boolean;
+			/** 是否为标签原名？ */
+			isOriginalTagName: boolean;
+		}[];
+	}[];
+};
+
 /**
  * 上传视频的请求参数
  */
@@ -22,8 +40,6 @@ export type UploadVideoRequestDto = {
 	title: string;
 	/** 封面图链接 */
 	image: string;
-	/** 创作者 UID */
-	uploaderId: number;
 	/** 视频时长，单位 ms */
 	duration: number;
 	/** 视频描述 */
@@ -40,8 +56,8 @@ export type UploadVideoRequestDto = {
 	pushToFeed: boolean;
 	/** 声明为原创 */
 	ensureOriginal: boolean;
-	/** 视频 TAG */
-	videoTagList: VideoTag[];
+	/** 按显示顺序提交的标签 ID，无标签时传空数组。 */
+	videoTagIds: VideoTag["tagId"][];
 };
 
 /**
@@ -156,8 +172,6 @@ export type GetVideoByKvidResponseDto = {
 		watchedCount?: number;
 		/** 视频作者 ID */
 		uploader?: string;
-		/** 创作者 UUID */
-		uploaderUUID?: string;
 		/** 创作者 UID */
 		uploaderId?: number;
 		/** 视频作者信息 */
@@ -172,6 +186,14 @@ export type GetVideoByKvidResponseDto = {
 		copyright: string;
 		/** 视频 TAG */
 		videoTagList: VideoTag[];
+		/** 视频点赞数 */
+		videoUpvoteCount: number;
+		/** 视频点踩数 */
+		videoDownvoteCount: number;
+		/** 当前用户是否点赞 */
+		userHasUpvoted: boolean;
+		/** 当前用户是否点踩 */
+		userHasDownvoted: boolean;
 	};
 } & BlockState;
 
@@ -268,7 +290,7 @@ export type GetVideoCoverUploadSignedUrlResponseDto = {
  */
 export type SearchVideoByVideoTagIdRequestDto = {
 	/** TAG ID */
-	tagId: UploadVideoRequestDto["videoTagList"][number]["tagId"][];
+	tagId: number[];
 };
 
 /**

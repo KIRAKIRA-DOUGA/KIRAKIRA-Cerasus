@@ -1,33 +1,109 @@
-import * as _block from "api/BlockList/BlockControllerDto";
-import * as _browsingHistory from "api/BrowsingHistory/BrowsingHistoryControllerDto";
-import * as _videoComment from "api/Comment/VideoCommentControllerDto";
-import * as _danmaku from "api/Danmaku/DanmakuControllerDto";
-import * as _feed from "api/Feed/FeedControllerDto";
-import * as _rbac from "api/Rbac/RbacControllerDto";
-import * as _user from "api/User/UserControllerDto";
-import * as _video from "api/Video/VideoControllerDto";
-import * as _videoTag from "api/VideoTag/VideoTagControllerDto";
+import type * as _block from "api/BlockList/BlockControllerDto";
+import type * as _browsingHistory from "api/BrowsingHistory/BrowsingHistoryControllerDto";
+import type * as _videoComment from "api/Comment/VideoCommentControllerDto";
+import type * as _danmaku from "api/Danmaku/DanmakuControllerDto";
+import type * as _feed from "api/Feed/FeedControllerDto";
+import type * as _rbac from "api/Rbac/RbacControllerDto";
+import type * as _user from "api/User/UserControllerDto";
+import type * as _video from "api/Video/VideoControllerDto";
+import type * as _videoTag from "api/VideoTag/VideoTagControllerDto";
 
 /*
  * 此处声明与后端 API 相关的全局类型。
  */
 declare global {
 	// BrowsingHistoryControllerDto
-	export type { AdminDeleteVideoCommentRequestDto, DeleteSelfVideoCommentRequestDto, GetUserBrowsingHistoryWithFilterRequestDto, GetUserBrowsingHistoryWithFilterResponseDto } from "api/BrowsingHistory/BrowsingHistoryControllerDto";
+	type GetUserBrowsingHistoryWithFilterRequestDto = _browsingHistory.GetUserBrowsingHistoryWithFilterRequestDto;
+	type GetUserBrowsingHistoryWithFilterResponseDto = _browsingHistory.GetUserBrowsingHistoryWithFilterResponseDto;
+
 	// VideoCommentControllerDto
-	export type { CancelVideoCommentDownvoteRequestDto, CancelVideoCommentUpvoteRequestDto, EmitVideoCommentDownvoteRequestDto, EmitVideoCommentRequestDto, EmitVideoCommentUpvoteRequestDto, GetVideoCommentByKvidRequestDto, GetVideoCommentByKvidResponseDto, VideoCommentResult } from "api/Comment/VideoCommentControllerDto";
+	type AdminDeleteVideoCommentRequestDto = _videoComment.AdminDeleteVideoCommentRequestDto;
+	type CancelVideoCommentDownvoteRequestDto = _videoComment.CancelVideoCommentDownvoteRequestDto;
+	type CancelVideoCommentUpvoteRequestDto = _videoComment.CancelVideoCommentUpvoteRequestDto;
+	type DeleteSelfVideoCommentRequestDto = _videoComment.DeleteSelfVideoCommentRequestDto;
+	type EmitVideoCommentDownvoteRequestDto = _videoComment.EmitVideoCommentDownvoteRequestDto;
+	type EmitVideoCommentRequestDto = _videoComment.EmitVideoCommentRequestDto;
+	type EmitVideoCommentUpvoteRequestDto = _videoComment.EmitVideoCommentUpvoteRequestDto;
+	type GetVideoCommentByKvidRequestDto = _videoComment.GetVideoCommentByKvidRequestDto;
+	type GetVideoCommentByKvidResponseDto = _videoComment.GetVideoCommentByKvidResponseDto;
+	type VideoCommentResult = _videoComment.VideoCommentResult;
+
 	// DanmakuControllerDto
-	export type { EmitDanmakuRequestDto, GetDanmakuByKvidRequestDto } from "api/Danmaku/DanmakuControllerDto";
+	type EmitDanmakuRequestDto = _danmaku.EmitDanmakuRequestDto;
+	type GetDanmakuByKvidRequestDto = _danmaku.GetDanmakuByKvidRequestDto;
+
 	// UserControllerDto
-	export type { AdminClearUserInfoRequestDto, AdminGetUserInfoResponseDto, ApproveUserInfoRequestDto, BlockUserByUIDRequestDto, CheckInvitationCodeRequestDto, CheckUserHave2FARequestDto, CheckUserHave2FAResponseDto, CheckUsernameRequestDto, ConfirmUserTotpAuthenticatorRequestDto, DeleteTotpAuthenticatorByTotpVerificationCodeRequestDto, DeleteUserEmailAuthenticatorRequestDto, ForgotPasswordRequestDto, GetBlockedUserResponseDto, GetMyInvitationCodeResponseDto, GetSelfUserInfoByUuidRequestDto, GetSelfUserInfoByUuidResponseDto, GetUserInfoByUidRequestDto, GetUserInfoByUidResponseDto, GetUserSettingsRequestDto, GetUserSettingsResponseDto, ReactivateUserByUIDRequestDto, SendGeneral2FAEmailVerificationCodeRequestDto, SendGeneralEmailVerificationCodeRequestDto, SendUserDeleteEmailAuthenticatorVerificationCodeRequestDto, UpdateOrCreateUserInfoRequestDto, UpdateOrCreateUserSettingsRequestDto, UpdateUserEmailRequestDto, UpdateUserPasswordRequestDto, UserEmailExistsCheckRequestDto, UserLabelSchema, UserLinkedAccountsVisibilitiesSettingDto, UserLoginRequestDto, UserPrivaryVisibilitiesSettingDto, UserRegistrationRequestDto } from "api/User/UserControllerDto";
+	type AdminClearUserInfoRequestDto = _user.AdminClearUserInfoRequestDto;
+	type AdminGetUserInfoResponseDto = _user.AdminGetUserInfoResponseDto;
+	type ApproveUserInfoRequestDto = _user.ApproveUserInfoRequestDto;
+	type CheckInvitationCodeRequestDto = _user.CheckInvitationCodeRequestDto;
+	type CheckUserHave2FARequestDto = _user.CheckUserHave2FARequestDto;
+	type CheckUserHave2FAResponseDto = _user.CheckUserHave2FAResponseDto;
+	type CheckUsernameRequestDto = _user.CheckUsernameRequestDto;
+	type ConfirmUserTotpAuthenticatorRequestDto = _user.ConfirmUserTotpAuthenticatorRequestDto;
+	type DeleteTotpAuthenticatorByTotpVerificationCodeRequestDto = _user.DeleteTotpAuthenticatorByTotpVerificationCodeRequestDto;
+	type DeleteUserEmailAuthenticatorRequestDto = _user.DeleteUserEmailAuthenticatorRequestDto;
+	type ForgotPasswordRequestDto = _user.ForgotPasswordRequestDto;
+	type GetBlockedUserResponseDto = _user.GetBlockedUserResponseDto;
+	type GetMyInvitationCodeResponseDto = _user.GetMyInvitationCodeResponseDto;
+	type GetSelfUserInfoByUuidRequestDto = _user.GetSelfUserInfoByUuidRequestDto;
+	type GetSelfUserInfoByUuidResponseDto = _user.GetSelfUserInfoByUuidResponseDto;
+	type GetUserBootstrapDataByHintRequestDto = _user.GetUserBootstrapDataByHintRequestDto;
+	type GetUserBootstrapDataByHintResponseDto = _user.GetUserBootstrapDataByHintResponseDto;
+	type GetUserInfoByUidRequestDto = _user.GetUserInfoByUidRequestDto;
+	type GetUserInfoByUidResponseDto = _user.GetUserInfoByUidResponseDto;
+	type GetUserSettingsRequestDto = _user.GetUserSettingsRequestDto;
+	type GetUserSettingsResponseDto = _user.GetUserSettingsResponseDto;
+	type SendGeneral2FAEmailVerificationCodeRequestDto = _user.SendGeneral2FAEmailVerificationCodeRequestDto;
+	type SendGeneralEmailVerificationCodeRequestDto = _user.SendGeneralEmailVerificationCodeRequestDto;
+	type UpdateOrCreateUserInfoRequestDto = _user.UpdateOrCreateUserInfoRequestDto;
+	type UpdateOrCreateUserSettingsRequestDto = _user.UpdateOrCreateUserSettingsRequestDto;
+	type UpdateUserEmailRequestDto = _user.UpdateUserEmailRequestDto;
+	type UpdateUserPasswordRequestDto = _user.UpdateUserPasswordRequestDto;
+	type UserEmailExistsCheckRequestDto = _user.UserEmailExistsCheckRequestDto;
+	type UserLinkedAccountsVisibilitiesSettingDto = _user.UserLinkedAccountsVisibilitiesSettingDto;
+	type UserLoginRequestDto = _user.UserLoginRequestDto;
+	type UserPrivaryVisibilitiesSettingDto = _user.UserPrivaryVisibilitiesSettingDto;
+	type UserRegistrationRequestDto = _user.UserRegistrationRequestDto;
+
 	// VideoControllerDto
-	export type { ApprovePendingReviewVideoRequestDto, CheckVideoExistRequestDto, DeleteVideoRequestDto, GetVideoByKvidRequestDto, GetVideoByKvidResponseDto, GetVideoByUidRequestDto, GetVideoByUidResponseDto, PendingReviewVideoResponseDto, SearchVideoByKeywordRequestDto, SearchVideoByKeywordResponseDto, SearchVideoByVideoTagIdRequestDto, ThumbVideoResponseDto, UploadVideoRequestDto } from "api/Video/VideoControllerDto";
+	type ApprovePendingReviewVideoRequestDto = _video.ApprovePendingReviewVideoRequestDto;
+	type CheckVideoExistRequestDto = _video.CheckVideoExistRequestDto;
+	type DeleteVideoRequestDto = _video.DeleteVideoRequestDto;
+	type GetVideoByKvidRequestDto = _video.GetVideoByKvidRequestDto;
+	type GetVideoByKvidResponseDto = _video.GetVideoByKvidResponseDto;
+	type GetVideoByUidRequestDto = _video.GetVideoByUidRequestDto;
+	type GetVideoByUidResponseDto = _video.GetVideoByUidResponseDto;
+	type PendingReviewVideoResponseDto = _video.PendingReviewVideoResponseDto;
+	type SearchVideoByKeywordRequestDto = _video.SearchVideoByKeywordRequestDto;
+	type SearchVideoByKeywordResponseDto = _video.SearchVideoByKeywordResponseDto;
+	type SearchVideoByVideoTagIdRequestDto = _video.SearchVideoByVideoTagIdRequestDto;
+	type ThumbVideoResponseDto = _video.ThumbVideoResponseDto;
+	type UploadVideoRequestDto = _video.UploadVideoRequestDto;
+
 	// VideoTagControllerDto
-	export type { CreateVideoTagRequestDto, GetVideoTagByTagIdRequestDto, VideoTag } from "api/VideoTag/VideoTagControllerDto";
+	type CreateVideoTagRequestDto = _videoTag.CreateVideoTagRequestDto;
+	type GetVideoTagByTagIdRequestDto = _videoTag.GetVideoTagByTagIdRequestDto;
+	type VideoTag = _videoTag.VideoTag;
+
 	// FeedControllerDto
-	export type { FollowingUploaderRequestDto, UnfollowingUploaderRequestDto } from "api/Feed/FeedControllerDto";
-	// BlockListDto
-	export type { AddRegexRequestDto, BlockKeywordRequestDto, BlockTagRequestDto, BlockUserByUidRequestDto, GetBlockListRequestDto, GetBlockListResponseDto, HideUserByUidRequestDto, RemoveRegexRequestDto, ShowUserByUidRequestDto, UnblockKeywordRequestDto, UnblockTagRequestDto, UnblockUserByUidRequestDto } from "api/BlockList/BlockControllerDto";
-	// BlockListDto
-	export type { AdminUpdateUserRoleRequestDto } from "api/Rbac/RbacControllerDto";
+	type FollowingUploaderRequestDto = _feed.FollowingUploaderRequestDto;
+	type UnfollowingUploaderRequestDto = _feed.UnfollowingUploaderRequestDto;
+
+	// BlockControllerDto
+	type AddRegexRequestDto = _block.AddRegexRequestDto;
+	type BlockKeywordRequestDto = _block.BlockKeywordRequestDto;
+	type BlockTagRequestDto = _block.BlockTagRequestDto;
+	type BlockUserByUidRequestDto = _block.BlockUserByUidRequestDto;
+	type GetBlockListRequestDto = _block.GetBlockListRequestDto;
+	type GetBlockListResponseDto = _block.GetBlockListResponseDto;
+	type HideUserByUidRequestDto = _block.HideUserByUidRequestDto;
+	type RemoveRegexRequestDto = _block.RemoveRegexRequestDto;
+	type ShowUserByUidRequestDto = _block.ShowUserByUidRequestDto;
+	type UnblockKeywordRequestDto = _block.UnblockKeywordRequestDto;
+	type UnblockTagRequestDto = _block.UnblockTagRequestDto;
+	type UnblockUserByUidRequestDto = _block.UnblockUserByUidRequestDto;
+
+	// RbacControllerDto
+	type AdminUpdateUserRoleRequestDto = _rbac.AdminUpdateUserRoleRequestDto;
 }

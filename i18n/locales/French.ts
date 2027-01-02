@@ -396,6 +396,12 @@ export default {
 		drag_to_upload: "Glisser ici pour télécharger",
 		format_info: "Prise en charge des formats vidéo tels que MP4, WMV, WEBM",
 	},
+	login_prompt: {
+		history: "Connectez-vous pour voir votre historique",
+		collections: "Connectez-vous pour voir vos collections",
+		following_feed: "Connectez-vous pour voir les mises à jour de tout ce que vous suivez",
+		upload: "Connectez-vous pour partager votre contenu",
+	},
 	publish: "Publier",
 	messages: "Messages",
 	notification: "Notification | Notifications",
@@ -482,6 +488,7 @@ export default {
 		add: "Ajouter",
 		apply: "Appliquer",
 		reset: "Réinitialiser",
+		clear: "Effacer",
 	},
 	loginwindow: {
 		login_welcome: "Bienvenue",
@@ -601,7 +608,14 @@ export default {
 	add_to_group: "Ajouter au groupe",
 	navigation: {
 		back: "Précédent",
-		return_to_home: "Retour à Accueil",
+		back_to_home: "Retour à la page d'accueil",
+	},
+	error: {
+		not_found: {
+			page: "Page introuvable",
+			user: "Utilisateur introuvable",
+			video: "Vidéo introuvable",
+		},
 	},
 	other: "Autre | Autres",
 	color_picker: "Palette de couleurs",
@@ -697,7 +711,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "Êtes-vous sûr de vouloir annuler cet envoi de fichier ?",
-		reset_profile: "Êtes-vous sûr de vouloir réinitialiser votre profil ?",
+		clear_profile: "Voulez-vous vraiment effacer les informations de votre profil ? (Votre avatar sera conservé. Cette action est irréversible.)",
 		block_user: {
 			title: "Êtes-vous sûr de vouloir bloquer cet utilisateur ?",
 			ok: "Confirmer le blocage",

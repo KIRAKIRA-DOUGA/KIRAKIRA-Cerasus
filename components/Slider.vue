@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	const props = withDefaults(defineProps < {
+	const props = withDefaults(defineProps<{
 		/** 滑块最小值。 */
 		min?: number;
 		/** 滑块最大值。 */
@@ -61,14 +61,16 @@
 			clamp(map(n, props.min, props.max, 0, 1), 0, 1) :
 			nanValue;
 	};
+	const toNormalized = (n: number | undefined, nanValue: number) => restrict(n, nanValue);
+	const fromNormalized = (normalized: number) => map(normalized, 0, 1, props.min, props.max);
 
-	const value = computed(() => restrict(model.value, 0));
-	const smoothValue = useSmoothValue(value, 0.5); // 修改这个参数可以调整滑动条的平滑移动值。
+	const value = computed(() => toNormalized(model.value, 0));
+	const smoothValue = useSmoothValue(value); // 修改这个参数可以调整滑动条的平滑移动值。
 	const thumbEl = ref<HTMLDivElement>(), trackEl = ref<HTMLDivElement>();
 
 	const showPendingState = ref<"" | "hovering" | "dragging">("");
 	const pendingValue = ref(0);
-	const smoothPendingValue = useSmoothValue(pendingValue, 0.5);
+	const smoothPendingValue = useSmoothValue(pendingValue);
 
 	/**
 	 * 根据步长取整值。
@@ -90,7 +92,7 @@
 			for (const event of ["update:modelValue", "changing", "changed"] as const)
 				emits(event as "changing", props.defaultValue, model.value);
 			if (props.pending === "current")
-				pendingValue.value = props.defaultValue;
+				pendingValue.value = toNormalized(props.defaultValue, pendingValue.value);
 		}
 	}
 
@@ -114,8 +116,8 @@
 			const steppedValue = roundToStep(value, props.step);
 			const lastValue = model.value;
 			model.value = steppedValue;
-			pendingValue.value = map(steppedValue, props.min, props.max, 0, 1);
-			emits("changing", value, lastValue);
+			pendingValue.value = toNormalized(steppedValue, pendingValue.value);
+			emits("changing", steppedValue, lastValue);
 		};
 		const pointerUp = (e: PointerEvent) => {
 			document.removeEventListener("pointermove", pointerMove);
@@ -164,7 +166,7 @@
 		if (showPendingState.value === "")
 			showPendingState.value = "hovering";
 		if (showPendingState.value === "hovering")
-			pendingValue.value = props.pending === "cursor" ? map(getPointerOnTrackValue(e), props.min, props.max, 0, 1) : value.value;
+			pendingValue.value = props.pending === "cursor" ? toNormalized(getPointerOnTrackValue(e), pendingValue.value) : value.value;
 	}
 
 	/**
@@ -195,9 +197,10 @@
 		resetToDefault(e);
 	}
 
-	const displayValue = computed(() =>
-		(typeof props.displayValue === "function" ? props.displayValue(pendingValue.value) : props.displayValue) ??
-		map(pendingValue.value, 0, 1, props.min, props.max));
+	const displayValue = computed(() => {
+		const rawValue = fromNormalized(pendingValue.value);
+		return (typeof props.displayValue === "function" ? props.displayValue(rawValue) : props.displayValue) ?? rawValue;
+	});
 </script>
 
 <template>
@@ -261,8 +264,10 @@
 	$large-thumb-size: 24px;
 
 	@layer props {
-		/// 滑动条尺寸，可选的值为：small | large。
-		--size: small;
+		:comp {
+			/// 滑动条尺寸，可选的值为：small | large。
+			--size: small;
+		}
 	}
 
 	:comp {

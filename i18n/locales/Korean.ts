@@ -284,6 +284,7 @@ export default {
 		drag_to_upload: "드래그 하여 업로드",
 		format_info: "MP4, WMV, WEBM 등의 비디오 형식을 지원합니다",
 	},
+	login_prompt: {},
 	publish: "게시",
 	messages: "메시지",
 	notification: "알림 | 알림들",
@@ -311,7 +312,9 @@ export default {
 	},
 	sort: {},
 	view: {},
-	step: {},
+	step: {
+		clear: "지우기",
+	},
 	loginwindow: {},
 	welcome: {},
 	unselected: {},
@@ -325,6 +328,9 @@ export default {
 		discord: {},
 	},
 	navigation: {},
+	error: {
+		not_found: {},
+	},
 	toast: {},
 	validation: {
 		required: {},
@@ -334,6 +340,7 @@ export default {
 		duplicate: {},
 	},
 	confirm: {
+		clear_profile: "프로필 정보를 지우시겠어요? (아바타는 유지되며, 이 작업은 되돌릴 수 없습니다.)",
 		block_user: {},
 		hide_user: {},
 	},

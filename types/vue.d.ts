@@ -2,7 +2,7 @@ import type CSSType from "csstype";
 import * as _lottieWeb from "lottie-web";
 import * as _nuxt_app from "nuxt/app";
 import { VTooltipBindingValue } from "plugins/vue/tooltip";
-import { AllowedComponentProps, DirectiveBinding } from "vue";
+import { AllowedComponentProps, Directive, DirectiveBinding } from "vue";
 import * as _vueRouter from "#vue-router";
 
 type EventHandlers<E> = {
@@ -23,10 +23,10 @@ declare module "vue" {
 	/**
 	 * 在此处声明自定义 HTML 属性。
 	 */
-	export interface HTMLAttributes {
-		"v-ripple"?: boolean;
-		"v-i"?: number;
-		"v-tooltip"?: VTooltipBindingValue;
+	export interface ComponentCustomProperties {
+		"v-ripple"?: Directive<HTMLElement, boolean, never, { overlay?: boolean }>;
+		"v-i"?: Directive<HTMLElement, number>;
+		"v-tooltip"?: Directive<HTMLElement, VTooltipBindingValue, Placement>;
 	}
 
 	export interface ComponentOptionsBase {
@@ -77,7 +77,7 @@ declare global {
 			emit: Emits;
 			/** 组件暴露对象。 */
 			expose: (exposed?: Record<string, unknown>) => void;
-		}
+		},
 	) => JSX.Element;
 
 	type DirectiveEffectHookInferElement<D extends Directive> = D extends Directive<infer T> ? T : HTMLElement;

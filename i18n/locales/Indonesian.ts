@@ -283,6 +283,7 @@ export default {
 		drag_to_upload: "Seret Ke Sini untuk Mengunggah",
 		format_info: "Mendukung format video seperti MP4, WMV, WEBM",
 	},
+	login_prompt: {},
 	publish: "Publikasikan",
 	messages: "Pesan",
 	notification: "Notifikasi",
@@ -365,6 +366,7 @@ export default {
 		add: "Tambahkan",
 		apply: "Terapkan",
 		reset: "Atur Ulang",
+		clear: "Kosongkan",
 	},
 	loginwindow: {
 		login_welcome: "Selamat Datang!",
@@ -476,7 +478,10 @@ export default {
 	add_to_group: "Tambah Ke Grup",
 	navigation: {
 		back: "Kembali",
-		return_to_home: "Kembali ke Beranda",
+		back_to_home: "Kembali ke Beranda",
+	},
+	error: {
+		not_found: {},
 	},
 	other: "Lainnya",
 	color_picker: "Pemilih warna",
@@ -561,7 +566,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "Apakah Anda yakin ingin membatalkan Unggah?",
-		reset_profile: "Apakah Anda yakin ingin mengatur ulang profil Anda?",
+		clear_profile: "Yakin ingin mengosongkan profil Anda? (Avatar Anda akan tetap tersimpan. Tindakan ini tidak dapat dibatalkan.)",
 		block_user: {},
 		hide_user: {},
 	},

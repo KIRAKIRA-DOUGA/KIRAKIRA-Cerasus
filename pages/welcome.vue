@@ -1,8 +1,15 @@
 <docs>
 	首次登录且没有昵称时、或昵称违规后显示的页面。
+	@deprecated 已弃用。保留旧路由，请勿在新流程中引用。
 </docs>
 
 <script setup lang="ts">
+	import { validateUsernameAndNickname } from "components/Settings/SettingsUserProfile.vue";
+
+	definePageMeta({
+		layout: "immersive",
+	});
+
 	const { t } = useI18n();
 	useHead({ title: t("welcome.title", { kirakira: "KIRAKIRA☆DOUGA" }) });
 	const { next: _next } = useRoute().query;
@@ -18,7 +25,7 @@
 		nickname: "",
 		bio: "",
 		gender: "",
-		birthday: Temporal.Now.plainDateISO().withCalendar("gregory"),
+		birthday: shallowRef<Temporal.PlainDate>(),
 		tags: [] as string[],
 	});
 	const isRead = ref(false);
@@ -43,19 +50,26 @@
 			userNickname: profile.nickname.normalize(),
 			signature: profile.bio.normalize(),
 			gender: profile.gender.normalize(),
-			userBirthday: Temporal.Now.plainDateISO().withCalendar("gregory").toString(),
+			userBirthday: profile.birthday?.toString(),
 			label: profile.tags.map((tag, index) => ({ id: index, labelName: tag.normalize() })),
 		};
 		try {
+			if (!await validateUsernameAndNickname(profile.name, profile.nickname, t))
+				return;
+
 			const updateOrCreateUserInfoResult = await api.user.updateOrCreateUserInfo(updateOrCreateUserInfoRequest);
-			if (updateOrCreateUserInfoResult.success) {
-				await api.user.getSelfUserInfo({ getSelfUserInfoRequest: undefined, appSettingsStore: useAppSettingsStore(), selfUserInfoStore: useSelfUserInfoStore(), headerCookie: undefined });
-				isUpdatingUserInfo.value = false;
-			}
+			if (updateOrCreateUserInfoResult.success)
+				await api.user.getSelfUserInfo({
+					getSelfUserInfoRequest: undefined,
+					appSettingsStore: useAppSettingsStore(),
+					selfUserInfoStore: useSelfUserInfoStore(),
+					headerCookie: undefined,
+				});
 		} catch (error) {
-			isUpdatingUserInfo.value = false;
 			useToast(t("toast.failed_to_update_user_info"), "error");
 			console.error("用户信息更新失败！", error);
+		} finally {
+			isUpdatingUserInfo.value = false;
 		}
 
 		const main = container.value?.parentElement;

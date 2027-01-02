@@ -398,6 +398,12 @@ export default {
 		drag_to_upload: "crwdns2516:0crwdne2516:0",
 		format_info: "crwdns2518:0crwdne2518:0",
 	},
+	login_prompt: {
+		history: "crwdns4100:0crwdne4100:0",
+		collections: "crwdns4102:0crwdne4102:0",
+		following_feed: "crwdns4104:0crwdne4104:0",
+		upload: "crwdns4106:0crwdne4106:0",
+	},
 	publish: "crwdns3748:0crwdne3748:0",
 	messages: "crwdns2520:0crwdne2520:0",
 	notification: "crwdns2860:0crwdne2860:0",
@@ -484,6 +490,7 @@ export default {
 		add: "crwdns2652:0crwdne2652:0",
 		apply: "crwdns2654:0crwdne2654:0",
 		reset: "crwdns2656:0crwdne2656:0",
+		clear: "crwdns4147:0crwdne4147:0",
 	},
 	loginwindow: {
 		login_welcome: "crwdns2658:0crwdne2658:0",
@@ -603,7 +610,14 @@ export default {
 	add_to_group: "crwdns2804:0crwdne2804:0",
 	navigation: {
 		back: "crwdns2808:0crwdne2808:0",
-		return_to_home: "crwdns2810:0crwdne2810:0",
+		back_to_home: "crwdns4114:0crwdne4114:0",
+	},
+	error: {
+		not_found: {
+			page: "crwdns4108:0crwdne4108:0",
+			user: "crwdns4110:0crwdne4110:0",
+			video: "crwdns4112:0crwdne4112:0",
+		},
 	},
 	other: "crwdns2812:0crwdne2812:0",
 	color_picker: "crwdns2814:0crwdne2814:0",
@@ -699,7 +713,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "crwdns2844:0crwdne2844:0",
-		reset_profile: "crwdns3344:0crwdne3344:0",
+		clear_profile: "crwdns4149:0crwdne4149:0",
 		block_user: {
 			title: "crwdns4066:0crwdne4066:0",
 			ok: "crwdns4068:0crwdne4068:0",

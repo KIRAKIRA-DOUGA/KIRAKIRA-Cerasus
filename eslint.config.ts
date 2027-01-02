@@ -1,17 +1,22 @@
 // env
 import globals from "globals";
+import { defineConfig } from "eslint/config";
 // extends
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 import stylistic from "@stylistic/eslint-plugin";
-import importPlugin from "eslint-plugin-import";
+import importPlugin from "eslint-plugin-import-x";
 import pluginVue from "eslint-plugin-vue";
 import jsdoc from "eslint-plugin-jsdoc";
 // plugins
 import unicorn from "eslint-plugin-unicorn";
 
-/** @type {import("eslint").Linter.Config[]} */
-export default tseslint.config(
+const noUninitializedLet = {
+	selector: ":not(ForOfStatement, ForInStatement) > VariableDeclaration[kind = 'let'] > VariableDeclarator[init = null]:not([id.typeAnnotation])",
+	message: "Type must be inferred at variable declaration",
+};
+
+export default defineConfig(
 	eslint.configs.recommended,
 	...tseslint.configs.recommended,
 	...pluginVue.configs["flat/essential"],
@@ -157,7 +162,7 @@ export default tseslint.config(
 			"@stylistic/template-curly-spacing": "error",
 			"no-undef": "off", // 这波 nuxt 的锅。
 			"@stylistic/multiline-ternary": "off",
-			"@stylistic/operator-linebreak": ["error", "after"],
+			"@stylistic/operator-linebreak": ["error", "after", { "overrides": { "|": "ignore" } }],
 			"@stylistic/no-trailing-spaces": ["error", { "skipBlankLines": true }],
 			"one-var": "off",
 			"@stylistic/arrow-parens": ["error", "as-needed"],
@@ -196,14 +201,15 @@ export default tseslint.config(
 			"prefer-rest-params": "off",
 			"no-empty-pattern": "off",
 			"no-misleading-character-class": ["error", { "allowEscape": true }],
-			"import/order": ["warn", {
+			"import-x/order": ["warn", {
 				"alphabetize": { "order": "asc", "orderImportKind": "asc", "caseInsensitive": false },
 				"named": true,
 			}],
-			"import/first": "off", // 与 Vue 特性冲突。
-			"import/named": "off", // 与 TypeScript 特性冲突。
-			"import/no-named-as-default": "off", // 似乎与文件命名方式有点出入。
-			"import/no-named-as-default-member": "off", // 某些库在导出成员时用 TS 命名空间欺诈。
+			"import-x/first": "off", // 与 Vue 特性冲突。
+			"import-x/named": "off", // 与 TypeScript 特性冲突。
+			"import-x/no-named-as-default": "off", // 似乎与文件命名方式有点出入。
+			"import-x/no-rename-default": "off",
+			"import-x/no-named-as-default-member": "off", // 某些库在导出成员时用 TS 命名空间欺诈。
 			"n/no-callback-literal": "off", // 这是啥？
 			"unicorn/escape-case": ["error", "lowercase"],
 			"unicorn/number-literal-case": ["error", { "hexadecimalValue": "lowercase" }],
@@ -358,7 +364,7 @@ export default tseslint.config(
 			"vue/component-definition-name-casing": ["error", "PascalCase"],
 			"vue/no-multi-spaces": "error",
 			"vue/no-spaces-around-equal-signs-in-attribute": "error",
-			"vue/prop-name-casing": ["error", "camelCase"],
+			"vue/prop-name-casing": ["error", "camelCase", { "ignoreProps": [String(/^_[a-z]+$/iu)] }],
 			"vue/v-slot-style": "error",
 			"vue/html-closing-bracket-spacing": "error",
 			"vue/html-closing-bracket-newline": ["error", {
@@ -544,9 +550,16 @@ export default tseslint.config(
 				name: "Boolean",
 				message: "Use !! instead.",
 			} */],
-			"no-restricted-syntax": ["error", {
-				selector: ":not(ForOfStatement, ForInStatement) > VariableDeclaration[kind = 'let'] > VariableDeclarator[init = null]:not([id.typeAnnotation])",
-				message: "Type must be inferred at variable declaration",
+			"no-restricted-syntax": ["error", noUninitializedLet],
+		},
+	},
+	// 前后端目录结构不同，DTO 需要能独立复制。检查导入、转导出和内联类型引用。
+	{
+		files: ["composables/api/**/*Dto{,.d}.ts"],
+		rules: {
+			"no-restricted-syntax": ["error", noUninitializedLet, {
+				selector: ":matches(Literal.source, TSImportType > TSLiteralType > Literal, TSExternalModuleReference > Literal, CallExpression[callee.name=require] > Literal)[value=/Dto(\\.[a-z.]+)?$/i]",
+				message: "请在当前 DTO 文件内声明所需类型，禁止引用其他 DTO 文件。",
 			}],
 		},
 	},
@@ -555,7 +568,7 @@ export default tseslint.config(
 		files: ["*.config.{js,ts}"],
 		rules: {
 			"@stylistic/quote-props": "off",
-			"import/order": "off",
+			"import-x/order": "off",
 		},
 	},
 	// 类型声明文件中可以用 any

@@ -1,7 +1,5 @@
 // 已禁用，请使用 100dvh 代替之。
 
-import delay from "../../utils/delay";
-
 export default defineNuxtPlugin(nuxt => {
 	nuxt.hook("app:beforeMount", () => {
 		const declareInnerHeight = () => {
@@ -13,7 +11,7 @@ export default defineNuxtPlugin(nuxt => {
 		declareInnerHeight();
 		window.addEventListener("load", declareInnerHeight);
 		window.addEventListener("resize", async () => {
-			let height = NaN, prevHeight = NaN;
+			let height = NaN, prevHeight: number;
 			do {
 				prevHeight = height;
 				height = declareInnerHeight();

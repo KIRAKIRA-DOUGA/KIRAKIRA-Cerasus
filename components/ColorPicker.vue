@@ -3,7 +3,7 @@
 </docs>
 
 <script lang="ts">
-	import checkerboard from "workers/paint/checkerboard?url";
+	import checkerboard from "workers/paint/checkerboard?worker&url";
 	if (environment.client)
 		CSS.paintWorklet?.addModule(checkerboard);
 </script>
@@ -15,10 +15,10 @@
 	}>();
 
 	const color = defineModel<Color | UnwrapRef<Color>>({ required: true });
-	const specificModel = defineModel<ColorModel>("model", { default: "hsl" });
+	const specificModel = defineModel<ColorModel>("colorModel", { default: "hsl" });
 
 	const main = ref<TwoD>([1, 1]);
-	const smoothMain = useSmoothValue(main, 0.5);
+	const smoothMain = useSmoothValue(main);
 	const auxiliary = ref(0);
 	const opacity = ref(1);
 	const model = ref(specificModel.value);
@@ -146,6 +146,7 @@
 
 	/**
 	 * 监测要不改变的参数。
+	 * @template T - 监测的参数的类型。
 	 * @param param - 要改变的参数名称。
 	 * @param callback - 回调函数。
 	 * @returns 产生的 watch 回调函数。

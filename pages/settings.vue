@@ -1,11 +1,15 @@
 <script setup lang="ts">
 	const { t } = useI18n();
 	definePageMeta({
-		hideAppBar: true,
-		hideBottomNav: true,
 		pageTransition: {
 			name: "settings",
 			mode: "out-in",
+		},
+		layout: {
+			props: {
+				hideAppBar: true,
+				hideBottomNav: true,
+			},
 		},
 	});
 
@@ -108,7 +112,7 @@
 		const allSettings = Object.values(settings).flat();
 		const current = allSettings.find(setting => setting.id === currentSettingsRendered.value);
 		if (!current) return null;
-		return current.nameKey ? t(current.nameKey) : current.name ?? null;
+		return current.nameKey ? t(current.nameKey) : current.id ?? null;
 	});
 	const htmlTitle = computed(() => {
 		if (title.value) return title.value + " - " + t("settings.title");
@@ -116,8 +120,8 @@
 	});
 	useHead({ title: htmlTitle });
 
-	watch(() => selfUserInfoStore.isEffectiveCheckOnce, () => {
-		if (environment.client && !selfUserInfoStore.isLogined && settings.personal.some(setting => setting.id === currentSettingsRequested.value))
+	watch(() => selfUserInfoStore.isBootstrapDataReady, () => {
+		if (environment.client && !selfUserInfoStore.isLoggedIn && settings.personal.some(setting => setting.id === currentSettingsRequested.value))
 			navigate("/settings/appearance");
 	});
 
@@ -127,7 +131,6 @@
 
 	watch(() => backgroundImages.shown, shown => {
 		backgroundShown.value = shown;
-		console.log("WATCH", shown);
 	});
 </script>
 
@@ -144,8 +147,8 @@
 							<TextBox v-model="search" type="search" :placeholder="$t('settings.search')" icon="search" />
 						</header>
 						<TabBar v-model="currentSettingsRequested" vertical>
-							<Subheader v-if="selfUserInfoStore.isLogined" icon="person">{{ $t("settings.user") }}</Subheader>
-							<template v-if="selfUserInfoStore.isLogined">
+							<Subheader v-if="selfUserInfoStore.isLoggedIn" icon="person">{{ $t("settings.user") }}</Subheader>
+							<template v-if="selfUserInfoStore.isLoggedIn">
 								<TabItem
 									v-for="setting in settings.personal"
 									:id="setting.id"
@@ -182,7 +185,7 @@
 								<Button icon="build" href="/dev">{{ $t("development_test_page") }}</Button>
 								<Button icon="apps" href="/dev/components">{{ $t("components_test_page") }}</Button>
 							</template>
-							<Button v-if="selfUserInfoStore.isLogined" icon="logout" @click="logout">{{ $t("logout") }}</Button>
+							<Button v-if="selfUserInfoStore.isLoggedIn" icon="logout" @click="logout">{{ $t("logout") }}</Button>
 						</div>
 					</ScrollContainer>
 				</header>
@@ -255,7 +258,7 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		z-index: 5;
+		z-index: $z-settings-nav;
 		width: $nav-width;
 		height: 100%;
 		margin-left: var(--side-width);
@@ -264,7 +267,7 @@
 			@include system-card;
 			@include acrylic-background;
 			position: fixed;
-			z-index: 30;
+			z-index: $z-sidebar;
 			transition-duration: $show-drawer-duration;
 
 			&:not(.show) {
@@ -337,7 +340,7 @@
 	.card {
 		@include square(100%);
 		position: absolute;
-		z-index: 5;
+		z-index: $z-settings-nav;
 		pointer-events: none;
 
 		@include computer {
@@ -439,7 +442,7 @@
 	.title {
 		position: sticky;
 		top: 0;
-		z-index: 11;
+		z-index: $z-shading-icon + 1;
 		padding-top: $title-padding-top;
 
 		&.nav-header,
@@ -449,10 +452,10 @@
 	}
 
 	.nav-header {
-		margin-inline: (-$nav-padding-x);
 		margin-bottom: -10px;
-		padding-inline: $nav-padding-x;
+		margin-inline: (-$nav-padding-x);
 		padding-bottom: 10px;
+		padding-inline: $nav-padding-x;
 		background-color: c(gray-5, 80%);
 
 		h1 {
@@ -472,10 +475,10 @@
 		background-color: c(main-bg, 80%);
 
 		@include not-mobile {
-			margin-inline: (-$main-padding-x);
 			margin-bottom: -0.5rem;
-			padding-inline: $main-padding-x;
+			margin-inline: (-$main-padding-x);
 			padding-bottom: 0.5rem;
+			padding-inline: $main-padding-x;
 		}
 
 		@include mobile {
@@ -526,7 +529,7 @@
 
 	.mask {
 		@include fullscreen(fixed);
-		z-index: 4;
+		z-index: $z-settings-nav - 1;
 		background-color: c(main-bg, 50%);
 		transition-duration: $show-drawer-duration;
 
@@ -605,12 +608,12 @@
 			position: sticky;
 			right: 0;
 			bottom: 0;
-			z-index: 4;
+			z-index: $z-settings-nav - 1;
 			display: flex;
 			gap: 8px;
 			justify-content: end;
-			margin-inline: (-$main-padding-x);
 			margin-bottom: (-$main-padding-x);
+			margin-inline: (-$main-padding-x);
 			padding: calc($submit-margin-y / 2) $main-padding-x $submit-margin-y;
 			background-color: c(main-bg, 80%);
 			backdrop-filter: $backdrop-filter;

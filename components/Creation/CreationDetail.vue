@@ -1,6 +1,4 @@
 <script setup lang="ts">
-	import NumberFlow from "@number-flow/vue";
-
 	const props = withDefaults(defineProps<{
 		/** 投稿日期？修改日期？ */ // TODO: 投稿日期？修改日期？两个日期我觉得应该都要显示。
 		date: Date;
@@ -10,8 +8,8 @@
 		copyright: Copyright;
 		/** 标题。 */
 		title: string;
-		/** 视频 ID。 */
-		videoId: number;
+		/** 视频赞踩状态和操作。 */
+		vote: ReturnType<typeof useVote>;
 		/** 标签们。 */
 		tags?: DisplayVideoTag[];
 		/** 封面地址 */
@@ -29,60 +27,30 @@
 
 	const count = reactive({
 		play: 0,
-		like: 0,
-		dislike: 0,
 		save: 0,
 	});
 
 	const interactionState = reactive({
-		like: false,
-		dislike: false,
 		save: false,
 		watchLater: false,
 	});
 
 	/**
-	 * 喜欢。
-	 */
-	function like() {
-		if (interactionState.like) {
-			count.like--;
-			interactionState.like = false;
-		} else {
-			count.like++;
-			interactionState.like = true;
-		}
-	}
-
-	/**
-	 * 不喜欢。
-	 */
-	function dislike() {
-		if (interactionState.dislike) {
-			count.dislike--;
-			interactionState.dislike = false;
-		} else {
-			count.dislike++;
-			interactionState.dislike = true;
-		}
-	}
-
-	/**
 	 * 收藏。
 	 */
 	function saveToCollection() {
-		if (selfUserInfoStore.isLogined)
+		if (selfUserInfoStore.isLoggedIn)
 			useToast(t("under_construction.feature"), "warning", 5000); // DELETE 请在收藏功能完成后删除该提示
 		else
 			useEvent("app:requestLogin");
 	}
 
 	/**
-	 * 收藏。
+	 * 稍后再看。
 	 */
 	function watchLater() {
-		if (selfUserInfoStore.isLogined)
-			useToast(t("under_construction.feature"), "warning", 5000); // DELETE 请在收藏功能完成后删除该提示
+		if (selfUserInfoStore.isLoggedIn)
+			useToast(t("under_construction.feature"), "warning", 5000); // DELETE 请在稍后再看功能完成后删除该提示
 		else
 			useEvent("app:requestLogin");
 	}
@@ -105,8 +73,9 @@
 		if (props.cover) {
 			const image = useImage();
 			const IMAGE_MAX_WIDTH = 999999;
-			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: environment.cloudflareImageProvider }), "_blank"); // TODO: 先暂时改为在新标签页中直接打开图片的样式，而非下载图片
-			// downloadFile(props.cover, `${props.title} (kv${props.videoId})`);
+			// @ts-expect-error
+			// WARN: 上游已知问题：provider 类型只支持 ipx 的问题：https://github.com/nuxt/image/issues/2174
+			window.open(image(props.cover, { width: IMAGE_MAX_WIDTH }, { provider: environment.cloudflareImageProvider }), "_blank");
 		} else useToast(t("toast.something_went_wrong"), "error");
 	}
 
@@ -114,7 +83,7 @@
 	 * 举报。
 	 */
 	function report() {
-		if (selfUserInfoStore.isLogined)
+		if (selfUserInfoStore.isLoggedIn)
 			useToast(t("under_construction.feature"), "warning", 5000); // DELETE 请在举报功能完成后删除该提示
 		else
 			useEvent("app:requestLogin");
@@ -137,12 +106,12 @@
 		<div class="actions">
 			<div class="main">
 				<div>
-					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="like" :active="interactionState.like" />
-					<NumberFlow :value="count.like" />
+					<SoftButton v-tooltip:bottom="$t('like')" icon="thumb_up" @click="vote.toggle('upvote')" :active="vote.selected === 'upvote'" />
+					<NumberFlow :value="vote.upvotes" />
 				</div>
 				<div>
-					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="dislike" :active="interactionState.dislike" />
-					<NumberFlow :value="count.dislike" />
+					<SoftButton v-tooltip:bottom="$t('dislike')" icon="thumb_down" @click="vote.toggle('downvote')" :active="vote.selected === 'downvote'" />
+					<NumberFlow :value="vote.downvotes" />
 				</div>
 				<div>
 					<SoftButton v-tooltip:bottom="$t('collection.verb')" icon="star" @click="saveToCollection" :active="interactionState.save" />

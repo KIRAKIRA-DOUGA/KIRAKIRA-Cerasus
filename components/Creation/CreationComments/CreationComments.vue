@@ -93,22 +93,18 @@
 			<div class="items" :inert="loading">
 				<CreationCommentsItem
 					v-for="comment in comments"
-					:key="comment._id"
-					v-model:upvote="comment.upvoteCount"
-					v-model:downvote="comment.downvoteCount"
-					v-model:isUpvoted="comment.isUpvote"
-					v-model:isDownvoted="comment.isDownvote"
+					:key="comment.commentRoute"
+					:initialVote="comment"
 					v-model:pinned="pinned"
-					:commentId="comment._id"
 					:videoId
 					:uid="comment.uid"
+					:isSelf="comment.isSelf"
 					:index="comment.commentIndex"
 					:commentRoute="comment.commentRoute"
 					:nickname="comment.userInfo?.userNickname"
 					:username="comment.userInfo?.username"
 					:avatar="comment.userInfo?.avatar"
 					:date="new Date(comment.editDateTime)"
-					:upvote_score="comment.upvoteCount"
 				>
 					<!-- eslint-disable-next-line vue/no-v-html -->
 					<!-- <div v-html="comment.text"></div> -->

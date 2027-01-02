@@ -1,7 +1,7 @@
 import { dirname } from "path";
 import { addImports, addPlugin, addTemplate, createResolver, defineNuxtModule } from "@nuxt/kit";
+import { minifyJavaScript } from "js-build-utils";
 import { PREFERENTIAL_BASE_URL, PREFERENTIAL_TEMPLATE_PATH } from "../shared/constants";
-import { minifyJavaScript } from "../shared/encode";
 import { THEME_COOKIE_BANDER_SCRIPT_TEMPLATE_NAME } from "./constants";
 import { cookieBinding } from "./theme-cookie-binding";
 
@@ -20,8 +20,8 @@ export function getFunctionBody(func: Function, compressed: boolean) {
 }
 
 export default defineNuxtModule({
-	async setup(_options, nuxt) {
-		const { resolve } = createResolver(import.meta.url);
+	setup(_options, nuxt) {
+		const { resolve } = createResolver(import.meta.dirname);
 
 		// 主题同步相关的全局导出
 		addPlugin(resolve("plugin"));
@@ -31,13 +31,16 @@ export default defineNuxtModule({
 		addImports({ name: "useKiraCookie", as: "useKiraCookie", from: composablesRoute });
 		addImports({ name: "SyncUserSettings", as: "SyncUserSettings", from: composablesRoute });
 		const cookieBindingRoute = resolve("theme-cookie-binding");
-		addImports({ name: "DEFAULT_COOKIE_OPTION", as: "DEFAULT_COOKIE_OPTION", from: cookieBindingRoute });
+		addImports({ name: "DEFAULT_LAX_COOKIE_OPTION", as: "DEFAULT_LAX_COOKIE_OPTION", from: cookieBindingRoute });
+		addImports({ name: "userSettingsCookieStrictOption", as: "userSettingsCookieStrictOption", from: cookieBindingRoute });
+		addImports({ name: "userSettingsCookieLaxOption", as: "userSettingsCookieLaxOption", from: cookieBindingRoute });
 		addImports({ name: "THEME_ENV", as: "THEME_ENV", from: cookieBindingRoute });
 		addImports({ name: "COOKIE_KEY", as: "COOKIE_KEY", from: cookieBindingRoute });
 		addImports({ name: "cookieBinding", as: "cookieBinding", from: cookieBindingRoute });
+		addImports({ name: "setCookie", as: "setCookie", from: cookieBindingRoute });
 
 		let cookieBanderContent = `(function (autoCall = true) {${getFunctionBody(cookieBinding, false)}})();`;
-		cookieBanderContent = await minifyJavaScript(cookieBanderContent);
+		cookieBanderContent = minifyJavaScript(cookieBanderContent, "oxc", "classic");
 		const cookieBanderTemplate = addTemplate({
 			filename: PREFERENTIAL_TEMPLATE_PATH + THEME_COOKIE_BANDER_SCRIPT_TEMPLATE_NAME,
 			write: true,

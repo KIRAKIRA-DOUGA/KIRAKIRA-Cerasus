@@ -36,7 +36,7 @@
 	}
 
 	/**
-	 * 如果用户已登录，则根据 cookie 中的 uid 和 token 来获取用户信息（同时具有验证用户 token 的功能）
+	 * 如果用户已登录，则根据 cookie 中的 uuid 和 token 来获取用户信息（同时具有验证用户 token 的功能）
 	 * 如果未登录或验证不成功，则清空全局变量中的用户信息并清空残留 cookie
 	 */
 	async function getUserInfo() {
@@ -57,10 +57,10 @@
 	}
 
 	/**
-	 * 点击用户头像事件。未登录时提示登录，已登录时导航到个人主页。
+	 * 点击用户头像事件。未获取初始化数据时提示登录，已获取初始化数据时导航到个人主页。
 	 */
 	function onClickUser() {
-		if (!selfUserInfoStore.isLogined) showLogin.value = true;
+		if (!selfUserInfoStore.isBootstrapDataReady || !selfUserInfoStore.userInfo.uid) showLogin.value = true;
 		else navigate(`/user/${selfUserInfoStore.userInfo.uid}`);
 	}
 
@@ -69,6 +69,13 @@
 	 */
 	function onClickDrawer() {
 		useEvent("app:showDrawer");
+	}
+
+	/**
+	 * 如果当前位于搜索页面，则此时清空搜索内容并返回大搜索布局。
+	 */
+	function clearSearchContent() {
+		useEvent("route:clearSearchContent");
 	}
 
 	// 事件总线
@@ -87,9 +94,8 @@
 <template>
 	<DefineAvatar>
 		<UserAvatar
-			v-if="selfUserInfoStore.isEffectiveCheckOnce"
-			v-tooltip="selfUserInfoStore.isLogined ? selfUserInfoStore.userInfo.userNickname : $t('login')"
-			:avatar="selfUserInfoStore.isLogined && !selfUserInfoStore.tempHideAvatarFromSidebar ? selfUserInfoStore.userInfo.avatar : undefined"
+			v-tooltip:right="selfUserInfoStore.isBootstrapDataReady ? selfUserInfoStore.userInfo.userNickname : $t('login')"
+			:avatar="!selfUserInfoStore.tempHideAvatarFromSidebar ? selfUserInfoStore.userInfo.avatar : undefined"
 			hoverable
 		/>
 	</DefineAvatar>
@@ -107,12 +113,12 @@
 		aria-orientation="vertical"
 	>
 		<div class="top icons">
-			<SoftButton v-tooltip="$t('home')" icon="home" href="/" />
-			<SoftButton v-tooltip="$t('search')" icon="search" href="/search" />
-			<SoftButton v-tooltip="$t('history')" icon="history" href="/history" />
-			<SoftButton v-tooltip="$t('collection.title', 2)" icon="star" href="/collections" />
-			<SoftButton v-tooltip="$t('feed.following')" icon="feed" href="/feed/following" />
-			<SoftButton v-tooltip="$t('upload.title')" icon="upload" href="/upload" />
+			<SoftButton v-tooltip:right="$t('home')" icon="home" href="/" />
+			<SoftButton v-tooltip:right="$t('search')" icon="search" href="/search" @click="clearSearchContent" />
+			<SoftButton v-tooltip:right="$t('history')" icon="history" href="/history" />
+			<SoftButton v-tooltip:right="$t('collection.title', 2)" icon="star" href="/collections" />
+			<SoftButton v-tooltip:right="$t('feed.following')" icon="feed" href="/feed/following" />
+			<SoftButton v-tooltip:right="$t('upload.title')" icon="upload" href="/upload" />
 		</div>
 
 		<div class="center">
@@ -123,9 +129,12 @@
 			<div class="stripes">
 				<div v-for="i in 2" :key="i" class="stripe"></div>
 			</div>
+			<LocaleLink to="/" class="logo-text-wrapper lite pc">
+				<LogoText />
+			</LocaleLink>
 			<Transition mode="out-in">
-				<p v-if="props.overrideLogoText" class="logo-text">{{ props.overrideLogoText }}</p>
-				<LocaleLink v-else to="/" class="logo-text-wrapper lite">
+				<p v-if="props.overrideLogoText" class="logo-text pe">{{ props.overrideLogoText }}</p>
+				<LocaleLink v-else to="/" class="logo-text-wrapper lite pe">
 					<LogoText />
 				</LocaleLink>
 			</Transition>
@@ -134,14 +143,14 @@
 		<div class="bottom icons">
 			<Avatar class="pc" @click="onClickUser" />
 			<SoftButton
-				v-if="selfUserInfoStore.isLogined"
-				v-tooltip="$t('notification', 2)"
+				v-if="selfUserInfoStore.isBootstrapDataReady"
+				v-tooltip:right="$t('notification', 2)"
 				icon="notifications"
 				:active="!!flyoutNotifications"
 				@click="e => flyoutNotifications = [e]"
 			/>
 			<SoftButton
-				v-tooltip="$t('settings.title')"
+				v-tooltip:right="$t('settings.title')"
 				class="pc icon-settings"
 				icon="settings"
 				href="/settings"
@@ -149,7 +158,11 @@
 			/>
 		</div>
 
-		<LoginWindow v-model="showLogin" />
+		<Mask v-model="showLogin" position="center" :zIndex="40">
+			<Transition>
+				<LoginWindow v-if="showLogin" v-model="showLogin" />
+			</Transition>
+		</Mask>
 	</aside>
 
 	<Transition>
@@ -158,7 +171,7 @@
 				<BottomNavItem icon="home" href="/">{{ $t("home") }}</BottomNavItem>
 				<BottomNavItem icon="category" href="/category">{{ $t("category.title") }}</BottomNavItem>
 				<BottomNavItem icon="feed" href="/feed/following">{{ $t("feed.following") }}</BottomNavItem>
-				<BottomNavItem icon="search" href="/search">{{ $t("search") }}</BottomNavItem>
+				<BottomNavItem icon="search" href="/search" @click="clearSearchContent">{{ $t("search") }}</BottomNavItem>
 			</div>
 		</nav>
 	</Transition>
@@ -170,7 +183,7 @@
 	aside {
 		@include flex-center;
 		--color: #{c(accent)};
-		z-index: 30;
+		z-index: $z-sidebar;
 		flex-direction: column;
 		justify-content: space-between;
 		padding: $icons-gap 0;
@@ -329,7 +342,7 @@
 
 		@include not-mobile {
 			.pe {
-				display: none;
+				display: none !important;
 			}
 		}
 
@@ -338,7 +351,7 @@
 
 			.top,
 			.pc {
-				display: none;
+				display: none !important;
 			}
 
 			> * {
@@ -476,7 +489,7 @@
 
 	nav {
 		@include sidebar-shadow;
-		z-index: 30;
+		z-index: $z-sidebar;
 		padding: $icons-gap 0;
 		overflow: clip;
 		background-color: c(main-bg, 75%);

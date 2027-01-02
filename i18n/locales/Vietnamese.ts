@@ -312,7 +312,10 @@ export default {
 		},
 		misc: "Khác",
 		relative_date: "Dùng ngày tháng liên quan",
-		search: {},
+		search: {
+			dynamic_url: "Tự động cập nhật URL khi thay đổi điều kiện tìm kiếm",
+			apply_url_search_criteria: "Áp dụng điều kiện tìm kiếm từ URL\n\nNếu bị vô hiệu hóa, việc nhập URL có điều kiện tìm kiếm vào thanh địa chỉ của trình duyệt sẽ không tự động kích hoạt tìm kiếm.",
+		},
 	},
 	experimental: "Thử nghiệm",
 	accessibility: "Trợ năng",
@@ -394,6 +397,12 @@ export default {
 		title: "Tải lên",
 		drag_to_upload: "Kéo vào đây để tải lên video",
 		format_info: "Hỗ trợ các định dạng như MP4, WMV, WEBM",
+	},
+	login_prompt: {
+		history: "Đăng nhập để xem lịch sử của bạn",
+		collections: "Đang nhập để xem bộ sưu tập của bạn",
+		following_feed: "Đăng nhập để xem cập nhật từ mọi thứ bạn theo dõi",
+		upload: "Đăng nhập để chia sẻ nội dung của bạn",
 	},
 	publish: "Đăng tải",
 	messages: "Tin nhắn",
@@ -481,6 +490,7 @@ export default {
 		add: "Thêm",
 		apply: "Áp dụng",
 		reset: "Đặt lại",
+		clear: "Xóa",
 	},
 	loginwindow: {
 		login_welcome: "Chào mừng trở lại",
@@ -600,7 +610,14 @@ export default {
 	add_to_group: "Thêm vào nhóm",
 	navigation: {
 		back: "Quay lại",
-		return_to_home: "Trở về trang chủ",
+		back_to_home: "Trở về trang chủ",
+	},
+	error: {
+		not_found: {
+			page: "Không Tìm Thấy Trang",
+			user: "Không Tìm Thấy Người Dùng",
+			video: "Không Tìm Thấy Video",
+		},
 	},
 	other: "Khác",
 	color_picker: "Chọn màu",
@@ -696,7 +713,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "Bạn có chắc muốn ngừng quá trình đăng tải?",
-		reset_profile: "Bạn có chắc muốn đặt lại hồ sơ của mình?",
+		clear_profile: "Bạn có chắc muốn xóa thông tin hồ sơ của mình không? (Ảnh đại diện sẽ được giữ lại. Thao tác này không thể hoàn tác.)",
 		block_user: {
 			title: "Bạn có chắc muốn chặn người dùng này?",
 			ok: "Xác nhận chặn",

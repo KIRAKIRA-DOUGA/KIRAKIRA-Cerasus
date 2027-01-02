@@ -293,6 +293,7 @@ export default {
 		drag_to_upload: "拖到此處上傳",
 		format_info: "支援MP4、WMV、WEBM等主流格式",
 	},
+	login_prompt: {},
 	publish: "投稿",
 	messages: "訊息",
 	notification: "通知",
@@ -374,6 +375,7 @@ export default {
 		add: "添加",
 		apply: "套用",
 		reset: "重設",
+		clear: "清空",
 	},
 	loginwindow: {
 		login_welcome: "歡迎回家",
@@ -470,7 +472,10 @@ export default {
 	add_to_group: "加入分組",
 	navigation: {
 		back: "返回",
-		return_to_home: "返回首頁",
+		back_to_home: "返回首頁",
+	},
+	error: {
+		not_found: {},
 	},
 	other: "其它",
 	color_picker: "調色板",
@@ -495,6 +500,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "確定要取消本次上傳嗎？",
+		clear_profile: "確定要清空你的個人資料嗎？（不會移除頭像，此操作無法復原）",
 		block_user: {},
 		hide_user: {},
 	},

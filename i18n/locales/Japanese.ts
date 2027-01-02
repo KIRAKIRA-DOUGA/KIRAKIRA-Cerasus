@@ -314,6 +314,7 @@ export default {
 		relative_date: "相対日付を使用",
 		search: {
 			dynamic_url: "検索条件を変更する際にURLを動的に更新",
+			apply_url_search_criteria: "URLからの検索条件の適用\n無効になっている場合、ブラウザのアドレスバーで検索条件を含むURLをアクセスしても自動的に検索を行いません。",
 		},
 	},
 	experimental: "実験的",
@@ -396,6 +397,12 @@ export default {
 		title: "アップロード",
 		drag_to_upload: "ここにドラッグしてアップロード",
 		format_info: "MP4、WMV、WEBMなどの主な形式をサポートしています",
+	},
+	login_prompt: {
+		history: "ログインして履歴を表示",
+		collections: "コレクションを表示するにはログインしてください",
+		following_feed: "ログインして、フォロー中のすべての更新情報を確認する",
+		upload: "あなたのコンテンツを共有するにはログインしてください",
 	},
 	publish: "投稿",
 	messages: "メッセージ",
@@ -483,6 +490,7 @@ export default {
 		add: "追加",
 		apply: "適用",
 		reset: "リセット",
+		clear: "消去",
 	},
 	loginwindow: {
 		login_welcome: "ようこそ",
@@ -602,7 +610,14 @@ export default {
 	add_to_group: "グループに追加",
 	navigation: {
 		back: "戻る",
-		return_to_home: "ホーム",
+		back_to_home: "ホーム",
+	},
+	error: {
+		not_found: {
+			page: "ページが見つかりません",
+			user: "ユーザーが見つかりません",
+			video: "ビデオが見つかりません",
+		},
 	},
 	other: "その他",
 	color_picker: "カラー選択",
@@ -698,7 +713,7 @@ export default {
 	},
 	confirm: {
 		cancel_upload: "アップロードをキャンセルしますか？",
-		reset_profile: "プロファイルをリセットしてもよろしいですか？",
+		clear_profile: "プロフィールの内容を消去しますか？（アバターはそのまま残ります。この操作は取り消せません。）",
 		block_user: {
 			title: "このユーザーをブロックしてもよろしいですか？",
 			ok: "ブロックの確認",
