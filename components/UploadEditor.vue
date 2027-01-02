@@ -208,7 +208,7 @@
 			originalLink: originalLink.value,
 			pushToFeed: pushToFeed.value,
 			ensureOriginal: ensureOriginal.value,
-			videoTagList: [...tags.keys()].map(tagId => ({ tagId })),
+			videoTagIds: [...tags.keys()],
 		};
 		isCommitButtonLoading.value = true;
 		try {
