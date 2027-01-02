@@ -7,7 +7,6 @@
 	// const avatar = "/static/images/avatars/aira.webp";
 	const selfUserInfoStore = useSelfUserInfoStore();
 	const appSettingsStore = useAppSettingsStore();
-	const isAdmin = computed(() => !!selfUserInfoStore?.userInfo.roles?.includes("administrator"));
 	const isLoggedIn = computed(() => !!selfUserInfoStore?.isLoggedIn);
 
 	const newAvatar = ref<string>(); // 新上传的头像
@@ -18,8 +17,7 @@
 	const userAvatarFileInput = ref<HTMLInputElement>(); // 隐藏的图片上传 Input 元素
 	const isUpdatingUserInfo = ref(false); // 是否正在上传用户信息
 	const isClearingProfile = ref(false); // 是否正在清空用户资料
-	const isRemovingUserAvatar = ref(false); // 是否正在移除用户头像
-	const shouldPreventSubmit = computed(() => isUpdatingUserInfo.value || isClearingProfile.value || isRemovingUserAvatar.value);
+	const shouldPreventSubmit = computed(() => isUpdatingUserInfo.value || isClearingProfile.value);
 	const storedBirthday = shallowRef<Temporal.PlainDate>();
 	const profile = reactive({
 		name: selfUserInfoStore.userInfo.username?.normalize() ?? "",
@@ -241,26 +239,6 @@
 	}
 
 	/**
-	 * 移除当前头像。
-	 *
-	 * 暂时仅管理员可用。
-	 */
-	async function removeAvatar() {
-		if (!isLoggedIn.value || !isAdmin.value) return;
-		isRemovingUserAvatar.value = true;
-		try {
-			await api.user.updateOrCreateUserInfo({ avatar: "", username: selfUserInfoStore?.userInfo?.username });
-			useToast("头像已移除", "success");
-			if (selfUserInfoStore?.userInfo) selfUserInfoStore.userInfo.avatar = undefined;
-			newAvatar.value = undefined;
-		} catch {
-			useToast("移除头像失败", "error");
-		} finally {
-			isRemovingUserAvatar.value = false;
-		}
-	}
-
-	/**
 	 * 将 Pinia 中的用户数据拷贝到当前组件的响应式变量 "profile" 中
 	 */
 	function copyPiniaUserInfoToProfile() {
@@ -329,14 +307,6 @@
 		</div>
 
 		<div class="submit">
-			<Button
-				v-if="isLoggedIn && isAdmin"
-				severity="danger"
-				class="remove-avatar-btn"
-				:loading="isRemovingUserAvatar"
-				:disabled="shouldPreventSubmit || !selfUserInfoStore.userInfo.avatar"
-				@click="removeAvatar"
-			>{{ $t('profile.remove_own_avatar') }}</Button>
 			<Button
 				icon="delete"
 				class="secondary"
@@ -431,11 +401,6 @@
 			--size: 80dvw;
 			// 对于图片切割器，不建议使用响应式，因为切割器内部被切割的图片不会随之改变尺寸，但考虑到极端小尺寸的适配问题，且在上传图片时浏览器宽度发生剧烈变化的概率较小，故保留本功能。
 		}
-	}
-
-	.remove-avatar-btn {
-		--appearance: secondary;
-		margin-right: auto;
 	}
 
 	.submit {
